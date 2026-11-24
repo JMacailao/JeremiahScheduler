@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return hasProfile() && profile().role == 'admin'; }
+    function isScheduler() { return hasProfile() && profile().role == 'scheduler' && profile().department is string; }
+    function isEmployee() { return hasProfile() && profile().role == 'employee'; }
+    function sameDepartment(department) { return isScheduler() && department == profile().department; }
+    function canManageEmployee(employeeId) {
+      return isAdmin() || (sameDepartment(get(/databases/$(database)/documents/employees/$(employeeId)).data.department));
+    }
+
+    match /system/setup {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && !exists(/databases/$(database)/documents/system/setup)
+        && request.resource.data.keys().hasOnly(['initialized', 'ownerUid', 'createdAt'])
+        && request.resource.data.initialized == true
+        && request.resource.data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if (signedIn() && request.auth.uid == userId
+          && request.resource.data.role == 'admin'
+          && getAfter(/databases/$(database)/documents/system/setup).data.initialized == true
+          && getAfter(/databases/$(database)/documents/system/setup).data.ownerUid == request.auth.uid)
+        || (isAdmin() && request.resource.data.role in ['admin', 'scheduler', 'employee']);
+      allow update: if isAdmin() && request.resource.data.role in ['admin', 'scheduler', 'employee'];
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isAdmin()
+        || (isScheduler() && resource.data.department == profile().department)
+        || (isEmployee() && profile().employeeId == employeeId);
+      allow list: if isAdmin() || (isScheduler() && resource.data.department == profile().department);
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /schedules/{scheduleId} {
+      allow read: if isAdmin()
+        || (isScheduler() && resource.data.department == profile().department)
+        || (isEmployee() && resource.data.employeeId == profile().employeeId);
+      allow create: if (isAdmin() || (isScheduler() && request.resource.data.department == profile().department))
+        && request.resource.data.employeeId is string
+        && exists(/databases/$(database)/documents/employees/$(request.resource.data.employeeId))
+        && (isAdmin() || get(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data.department == profile().department);
+      allow update: if (isAdmin() || (isScheduler()
+        && resource.data.department == profile().department
+        && request.resource.data.department == profile().department
+        && get(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data.department == profile().department));
+      allow delete: if isAdmin();
+    }
+
+    match /shiftTemplates/{shiftId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

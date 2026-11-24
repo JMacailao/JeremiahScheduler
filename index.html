@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luna Goco Medical Center | IT Department Schedule</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main class="page">
+  <header class="report-header">
+    <div class="hospital-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>Calapan City, Oriental Mindoro, Philippines</small></div></div>
+    <div class="report-title"><h1>IT DEPARTMENT SCHEDULE</h1><div id="periodTitle">NOVEMBER 24 – DECEMBER 08, 2026</div></div>
+  </header>
+  <section class="actions no-print">
+    <div class="period-controls"><label>Start date<input type="date" id="periodStart"></label><label>End date<input type="date" id="periodEnd"></label><button class="btn btn-light" id="applyPeriod">Apply dates</button></div>
+    <div class="action-buttons"><span class="connection" id="connectionText">Sign in required</span><span class="user-role" id="userRole"></span><button class="btn btn-light" id="logoutBtn">Sign out</button><button class="btn btn-light" id="openEmployeeBtn">＋ Add employee</button><button class="btn btn-light" id="openUserBtn">＋ Add user</button><button class="btn btn-light" id="openPresetBtn">＋ Add shift option</button><button class="btn btn-light" id="openSavedSchedulesBtn">Saved schedules</button><button class="btn btn-primary" id="openScheduleBtn">＋ Assign schedule</button><button class="btn btn-dark" id="printBtn">Print schedule</button></div>
+  </section>
+  <section class="sheet-wrap">
+    <div class="sheet-scroll">
+      <table class="schedule-sheet"><thead id="sheetHead"></thead><tbody id="sheetBody"><tr><td class="loading" colspan="20">Loading schedule…</td></tr></tbody></table>
+    </div>
+  </section>
+  <section class="legend-area"><strong class="legend-heading">LEGEND:</strong><div id="legendItems" class="legend-items"></div><div class="legend-item"><span class="legend-swatch off"></span><span>Day Off (DO)</span></div></section>
+  <footer class="sheet-footer no-print"><span id="employeeCount">0 employees</span><span>Employee scheduling worksheet</span></footer>
+</main>
+
+<!-- Schedule modal -->
+<div class="modal-backdrop hidden" id="scheduleModal"><div class="modal"><div class="modal-header"><div><div class="eyebrow">SCHEDULE SETUP</div><h2 id="modalTitle">Assign employee schedule</h2><p>Select an employee, date range, and working days.</p></div><button class="close-btn" id="closeModal">×</button></div>
+<form id="scheduleForm"><input type="hidden" id="scheduleId"><div class="form-grid">
+<label class="field full">Employee<select id="employeeSelect" required><option value="">Select employee</option></select></label>
+<label class="field">Start date<input type="date" id="startDate" required></label><label class="field">End date<input type="date" id="endDate" required></label>
+<label class="field full">Shift name<select id="shiftName"><option>Regular</option><option>Morning</option><option>Afternoon</option><option>Night</option><option>Custom</option></select></label>
+</div>
+<div class="preset-row"><label class="field preset-select-field">Choose saved shift<select id="shiftPresetSelect"><option value="">Select shift option</option></select></label><button type="button" class="btn btn-light" id="modalAddPresetBtn">＋ New shift option</button></div>
+<div class="section-title"><strong>Weekly working days and hours</strong><span>Choose Regular hours or a custom assignment (e.g. YAKAP). Unchecked days appear as DO.</span></div><div id="dayEditor" class="day-editor"></div>
+<label class="field full notes-field">Notes (optional)<textarea id="notes" rows="2" placeholder="Additional schedule notes"></textarea></label><div class="form-error" id="formError"></div>
+<div class="modal-actions"><button type="button" class="btn btn-light" id="cancelModal">Cancel</button><button type="submit" class="btn btn-primary" id="saveBtn">Save schedule</button></div></form></div></div>
+
+<!-- Saved schedules popup -->
+<div class="modal-backdrop hidden" id="savedSchedulesModal"><div class="modal saved-modal"><div class="modal-header"><div><div class="eyebrow">SCHEDULE ARCHIVE</div><h2>Saved schedules</h2><p>Select a saved schedule to open and edit it.</p></div><button class="close-btn" id="closeSavedSchedulesModal">×</button></div><div class="saved-panel-head"><strong>Previously saved schedules</strong><button class="btn btn-light" id="refreshSchedulesBtn">Refresh list</button></div><div id="savedSchedules" class="saved-list"><span class="saved-empty">Sign in to view saved schedules.</span></div><div class="modal-actions"><button type="button" class="btn btn-light" id="doneSavedSchedules">Close</button></div></div></div>
+
+<!-- Individual schedule cell editor -->
+<div class="modal-backdrop hidden" id="cellEditModal"><div class="modal compact-modal"><div class="modal-header"><div><div class="eyebrow">EDIT DAILY ASSIGNMENT</div><h2 id="cellEditTitle">Edit schedule cell</h2><p id="cellEditSubtitle">Update this employee's assignment for the selected date.</p></div><button class="close-btn" id="closeCellEdit">×</button></div><form id="cellEditForm"><input type="hidden" id="cellEmployeeId"><input type="hidden" id="cellDate"><label class="field full">Assignment type<select id="cellAssignmentType"><option value="regular">Regular shift (with hours)</option><option value="custom">Custom assignment (no hours)</option><option value="off">Day Off (DO)</option></select></label><div id="cellRegularFields" class="form-grid"><label class="field">Time In<input type="time" id="cellTimeIn" value="08:00"></label><label class="field">Time Out<input type="time" id="cellTimeOut" value="17:00"></label></div><div id="cellCustomFields"><label class="field full">Custom schedule name<input type="text" id="cellCustomName" maxlength="35" placeholder="e.g. YAKAP, Training, Meeting"></label><p class="cell-hint">Custom assignments do not require time-in or time-out.</p></div><div class="form-error" id="cellEditError"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelCellEdit">Cancel</button><button type="submit" class="btn btn-primary" id="saveCellEdit">Save assignment</button></div></form></div></div>
+
+<!-- Employee modal -->
+<div class="modal-backdrop hidden" id="employeeModal"><div class="modal compact-modal"><div class="modal-header"><div><div class="eyebrow">EMPLOYEE DIRECTORY</div><h2>Add employee</h2><p>Enter the employee's name.</p></div><button class="close-btn" id="closeEmployeeModal">×</button></div><form id="employeeForm"><label class="field full">Employee name<input id="newEmployeeName" required maxlength="100" placeholder="e.g. Juan Dela Cruz"></label><label class="field full">Position (optional)<input id="newEmployeePosition" placeholder="e.g. IT Staff"></label><label class="field full">Department<input id="newEmployeeDepartment" required maxlength="80" placeholder="e.g. IT Department"></label><div class="form-error" id="employeeError"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelEmployeeModal">Cancel</button><button type="submit" class="btn btn-primary">Add employee</button></div></form></div></div>
+
+<!-- Admin user account modal -->
+<div class="modal-backdrop hidden" id="userModal"><div class="modal compact-modal"><div class="modal-header"><div><div class="eyebrow">USER MANAGEMENT</div><h2>Add department user</h2><p>Create a login and assign the user's department and access.</p></div><button class="close-btn" id="closeUserModal">×</button></div><form id="userForm"><label class="field full">Full name<input id="newUserName" required maxlength="100" placeholder="e.g. Maria Santos"></label><label class="field full">Email address<input id="newUserEmail" type="email" required autocomplete="off" placeholder="name@example.com"></label><label class="field full">Temporary password<input id="newUserPassword" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></label><label class="field full">Department<input id="newUserDepartment" required maxlength="80" placeholder="e.g. IT Department"></label><label class="field full">Access role<select id="newUserRole"><option value="scheduler">Department scheduler — create schedules for this department</option><option value="employee">Employee — view linked personal schedule</option></select></label><label class="field full hidden" id="linkEmployeeField">Link employee record<select id="linkEmployeeSelect"><option value="">Select employee</option></select></label><p class="user-form-note">Department schedulers can only view and manage employees and schedules in their assigned department. Employees can only view their linked schedule.</p><div class="form-error" id="userError"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelUserModal">Cancel</button><button type="submit" class="btn btn-primary" id="createUserBtn">Create user account</button></div></form></div></div>
+
+<!-- Shift preset modal -->
+<div class="modal-backdrop hidden" id="presetModal"><div class="modal compact-modal"><div class="modal-header"><div><div class="eyebrow">SHIFT OPTIONS</div><h2>Add shift option</h2><p>Create a reusable time-in and time-out selection.</p></div><button class="close-btn" id="closePresetModal">×</button></div><form id="presetForm"><label class="field full">Shift label<input id="presetLabel" required placeholder="e.g. 6 AM - 2 PM"></label><div class="form-grid"><label class="field">Time in<input id="presetStart" type="time" value="06:00" required></label><label class="field">Time out<input id="presetEnd" type="time" value="14:00" required></label></div><div class="form-error" id="presetError"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelPresetModal">Cancel</button><button type="submit" class="btn btn-primary">Save shift option</button></div></form></div></div>
+
+<!-- Firebase Authentication login -->
+<div class="login-screen" id="loginScreen">
+  <form class="login-card hidden" id="setupForm">
+    <div class="hospital-brand login-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>INITIAL SYSTEM SETUP</small></div></div>
+    <div class="setup-pill">FIRST-TIME SETUP</div>
+    <h2>Create the first administrator</h2>
+    <p>This Firebase database has not been initialized. Create the administrator account to secure and manage the scheduler.</p>
+    <label class="field">Administrator full name<input id="setupName" type="text" autocomplete="name" maxlength="100" required placeholder="e.g. Juan Dela Cruz"></label>
+    <label class="field">Email address<input id="setupEmail" type="email" autocomplete="username" required placeholder="admin@example.com"></label>
+    <label class="field">Password<input id="setupPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
+    <label class="field">Confirm password<input id="setupConfirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Re-enter password"></label>
+    <div class="form-error" id="setupError"></div>
+    <button class="btn btn-primary login-submit" type="submit" id="setupBtn">Create administrator account</button>
+    <small>This one-time setup is locked after the first administrator is created.</small>
+  </form>
+  <form class="login-card" id="loginForm">
+    <div class="hospital-brand login-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>EMPLOYEE SCHEDULING</small></div></div>
+    <h2>Sign in to Shift Scheduler</h2><p>Use your authorized department account to continue.</p>
+    <label class="field">Email address<input id="loginEmail" type="email" autocomplete="username" required placeholder="name@example.com"></label>
+    <label class="field">Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter your password"></label>
+    <div class="form-error" id="loginError"></div><button class="btn btn-primary login-submit" type="submit" id="loginBtn">Sign in</button>
+    <small>Sign-in accounts are managed by your system administrator.</small>
+  </form>
+</div>
+<div class="toast" id="toast"></div>
+<script type="module" src="js/app.js"></script>
+</body></html>

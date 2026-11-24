@@ -1,0 +1,189 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, getDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const $ = id => document.getElementById(id);
+const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const SHIFT_COLORS = ["shift-blue","shift-orange","shift-yellow","shift-green","shift-purple","shift-red"];
+let db, auth, currentUser=null, userProfile=null, isBootstrapping=false, employees=[], schedules=[], shiftTemplates=[], periodStart=new Date(), periodEnd=new Date(), toastTimer;
+const canManage = () => ["admin","scheduler"].includes(userProfile?.role);
+const isAdmin = () => userProfile?.role === "admin";
+const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const safeText=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const employeeName=id=>employees.find(e=>e.id===id)?.name||"Unknown employee";
+function showToast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600)}
+function formatTime(t){if(!t)return"";const[h,m]=t.split(":").map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}).replace(":00","").replace(" AM","am").replace(" PM","pm").toUpperCase()}
+function shortTime(t){if(!t)return"";const[h,m]=t.split(":").map(Number);return `${h%12||12}${m?":"+String(m).padStart(2,"0"):""}`}
+function dateRange(){const out=[];const d=new Date(periodStart);d.setHours(0,0,0,0);while(d<=periodEnd&&out.length<31){out.push(new Date(d));d.setDate(d.getDate()+1)}return out}
+function presetDefaults(){return[{label:"6 AM - 2 PM",start:"06:00",end:"14:00"},{label:"8 AM - 4 PM",start:"08:00",end:"16:00"},{label:"9 AM - 5 PM",start:"09:00",end:"17:00"},{label:"2 PM - 10 PM",start:"14:00",end:"22:00"}]}
+function colorClass(shift){
+ const key=`${shift.start}|${shift.end}`;
+ const standard={"09:00|17:00":"shift-blue","14:00|22:00":"shift-orange","06:00|14:00":"shift-yellow","08:00|16:00":"shift-green"};
+ if(standard[key])return standard[key];
+ const idx=shiftTemplates.findIndex(p=>p.start===shift.start&&p.end===shift.end);
+ return SHIFT_COLORS[(idx<0?4:idx)%SHIFT_COLORS.length];
+}
+function shiftCode(shift){return `${shortTime(shift.start)}-${shortTime(shift.end)}`}
+function findScheduleFor(empId,key){return [...schedules].reverse().find(s=>s.employeeId===empId&&key>=s.startDate&&key<=s.endDate)||null}
+function getShiftFor(empId,date){const key=dateKey(date),dayName=DAYS[(date.getDay()+6)%7];const found=schedules.filter(s=>s.employeeId===empId&&key>=s.startDate&&key<=s.endDate);for(let i=found.length-1;i>=0;i--){const s=found[i];if(s.dateAssignments&&Object.prototype.hasOwnProperty.call(s.dateAssignments,key))return s.dateAssignments[key]?.type==='off'?null:s.dateAssignments[key];if(s.days?.[dayName]?.enabled)return s.days[dayName]}return null}
+function renderSheet(){
+ const dates=dateRange();
+ const startLabel=periodStart.toLocaleDateString("en-US",{month:"short",day:"numeric"}).toUpperCase();
+ const endLabel=periodEnd.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}).toUpperCase();
+ $("periodTitle").textContent=`${startLabel} – ${endLabel}`;
+ const headerDays=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="${weekend?"weekend":""}">${d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase()}</th>`}).join("");
+ const headerDates=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="date-head ${weekend?"weekend":""}">${d.getDate()}</th>`}).join("");
+ $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
+ if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");return `<tr><td class="staff-name">${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
+ renderLegend();
+}
+function renderLegend(){const seen=new Map();shiftTemplates.forEach(p=>{const key=`${p.start}|${p.end}`;if(!seen.has(key))seen.set(key,p)});$("legendItems").innerHTML=[...seen.values()].map(p=>{const cls=colorClass(p);return `<div class="legend-item"><span class="legend-swatch ${cls}"></span><span>${safeText(p.label)} (${shortTime(p.start)}-${shortTime(p.end)})</span></div>`}).join("")+`<div class="legend-item"><span class="legend-swatch shift-purple"></span><span>Custom assignment (e.g. YAKAP)</span></div>`}
+function populateEmployees(){$("employeeSelect").innerHTML='<option value="">Select employee</option>'+employees.map(e=>`<option value="${safeText(e.id)}">${safeText(e.name)}${e.position?" — "+safeText(e.position):""}</option>`).join("")}
+function populatePresets(){const select=$("shiftPresetSelect");select.innerHTML='<option value="">Select shift option</option>'+shiftTemplates.map((p,i)=>`<option value="${safeText(p.id||`local-${i}`)}">${safeText(p.label)} (${shortTime(p.start)}-${shortTime(p.end)})</option>`).join("");const name=$("shiftName"),old=name.value;name.innerHTML='<option>Regular</option><option>Morning</option><option>Afternoon</option><option>Night</option><option>Custom</option>'+shiftTemplates.map(p=>`<option>${safeText(p.label)}</option>`).join("");if([...name.options].some(o=>o.value===old))name.value=old}
+function makeDayEditor(days={}){
+ $("dayEditor").innerHTML=`<div class="day-edit-label"><span>DAY</span><span>TYPE</span><span>TIME IN</span><span>TIME OUT</span></div>`+DAYS.map(day=>{const v=days[day]||{};const on=!!v.enabled;const custom=v.type==="custom";return `<div class="day-edit-row" data-day="${day}"><label class="day-check"><input class="day-enabled" type="checkbox" ${on?"checked":""}>${day}</label><select class="assignment-type" ${on?"":"disabled"}><option value="regular" ${custom?"":"selected"}>Regular shift</option><option value="custom" ${custom?"selected":""}>Custom / no time</option></select><input class="time-in" type="time" value="${v.start||"08:00"}" ${on&&!custom?"":"disabled"}><input class="time-out" type="time" value="${v.end||"17:00"}" ${on&&!custom?"":"disabled"}><input class="custom-label" type="text" maxlength="35" placeholder="e.g. YAKAP" value="${safeText(v.label||"")}" ${on&&custom?"":"disabled"} aria-label="Custom assignment name"></div>`}).join("");
+ document.querySelectorAll(".day-edit-row").forEach(row=>{
+  const update=()=>{const enabled=row.querySelector(".day-enabled").checked,type=row.querySelector(".assignment-type").value;row.querySelector(".assignment-type").disabled=!enabled;row.querySelector(".time-in").disabled=!enabled||type==="custom";row.querySelector(".time-out").disabled=!enabled||type==="custom";row.querySelector(".custom-label").disabled=!enabled||type!=="custom";};
+  row.querySelector(".day-enabled").addEventListener("change",update);row.querySelector(".assignment-type").addEventListener("change",update);update();
+ });
+}
+function collectDays(){const result={};document.querySelectorAll(".day-edit-row").forEach(row=>{if(row.querySelector(".day-enabled").checked){const type=row.querySelector(".assignment-type").value;if(type==="custom")result[row.dataset.day]={enabled:true,type:"custom",label:row.querySelector(".custom-label").value.trim()};else result[row.dataset.day]={enabled:true,type:"regular",start:row.querySelector(".time-in").value,end:row.querySelector(".time-out").value,breakStart:"12:00"};}});return result}
+function openModal(schedule=null){$("scheduleForm").reset();$("formError").textContent="";$("scheduleId").value=schedule?.id||"";$("modalTitle").textContent=schedule?"Edit employee schedule":"Assign employee schedule";$("saveBtn").textContent=schedule?"Update schedule":"Save schedule";$("employeeSelect").value=schedule?.employeeId||"";$("startDate").value=schedule?.startDate||dateKey(periodStart);$("endDate").value=schedule?.endDate||dateKey(periodEnd);$("shiftName").value=schedule?.shiftName||"Regular";$("notes").value=schedule?.notes||"";makeDayEditor(schedule?.days||{});$("scheduleModal").classList.remove("hidden")}
+function openSimple(id){$(id).classList.remove("hidden")}function closeSimple(id){$(id).classList.add("hidden")}
+async function loadData(){
+ if(!currentUser||!userProfile) return;
+ let employeeSnap, scheduleSnap, presetSnap;
+ if(userProfile.role==="employee"){
+   if(!userProfile.employeeId) throw new Error("Your account is missing its employeeId. Ask an administrator to link your account.");
+   employeeSnap=await getDoc(doc(db,"employees",userProfile.employeeId));
+   employees=employeeSnap.exists()?[{id:employeeSnap.id,...employeeSnap.data()}]:[];
+   scheduleSnap=await getDocs(query(collection(db,"schedules"),where("employeeId","==",userProfile.employeeId)));
+   schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
+   shiftTemplates=[];
+ } else if(userProfile.role==="scheduler"){
+   if(!userProfile.department) throw new Error("Your account has no department. Ask the administrator to update your user profile.");
+   [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(query(collection(db,"employees"),where("department","==",userProfile.department))),getDocs(query(collection(db,"schedules"),where("department","==",userProfile.department))),getDocs(collection(db,"shiftTemplates"))]);
+   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort((x,y)=>(x.name||"").localeCompare(y.name||""));
+   schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
+   shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
+ } else {
+   [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"schedules")),getDocs(collection(db,"shiftTemplates"))]);
+   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort((x,y)=>(x.name||"").localeCompare(y.name||""));
+   schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
+   shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
+ }
+ populateEmployees();populatePresets();renderSheet();renderSavedSchedules();
+ $("connectionText").textContent="● Firebase connected";$("connectionText").style.color="#16834e";
+ $("userRole").textContent=`${userProfile.role.toUpperCase()}${userProfile.department?" · "+userProfile.department:""} · ${currentUser.email||""}`;
+ $("openEmployeeBtn").classList.toggle("hidden",!isAdmin());
+ $("openUserBtn").classList.toggle("hidden",!isAdmin());
+ $("openPresetBtn").classList.toggle("hidden",!isAdmin());
+ $("openScheduleBtn").classList.toggle("hidden",!canManage());
+ if(userProfile.role==="employee") { $("employeeCount").textContent="Your schedule"; }
+}
+async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{await addDoc(collection(db,"employees"),{name,position,department,active:true,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
+function populateUserEmployeeOptions(){const linked=employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");$("linkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+linked;}
+function toggleEmployeeLink(){const employeeRole=$("newUserRole").value==="employee";$("linkEmployeeField").classList.toggle("hidden",!employeeRole);$("linkEmployeeSelect").required=employeeRole;}
+async function addDepartmentUser(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}const name=$("newUserName").value.trim(),email=$("newUserEmail").value.trim(),password=$("newUserPassword").value,department=$("newUserDepartment").value.trim(),role=$("newUserRole").value,employeeId=$("linkEmployeeSelect").value;$("userError").textContent="";if(!name||!email||!department){$("userError").textContent="Complete all required fields.";return;}if(password.length<8){$("userError").textContent="Password must contain at least 8 characters.";return;}if(role==="employee"&&!employeeId){$("userError").textContent="Select the employee record to link.";return;}if(role==="employee"&&employees.find(x=>x.id===employeeId)?.department!==department){$("userError").textContent="The linked employee must belong to the selected department.";return;}const btn=$("createUserBtn");btn.disabled=true;btn.textContent="Creating account…";let secondaryApp,secondaryAuth;try{const {initializeApp,getApps}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");const {getAuth,createUserWithEmailAndPassword,signOut}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");secondaryApp=getApps().find(a=>a.name==="UserAccountCreation")||initializeApp(firebaseConfig,"UserAccountCreation");secondaryAuth=getAuth(secondaryApp);const credential=await createUserWithEmailAndPassword(secondaryAuth,email,password);const profile={name,email,department,role,createdAt:serverTimestamp()};if(role==="employee")profile.employeeId=employeeId;await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js").then(({setDoc})=>setDoc(doc(db,"users",credential.user.uid),profile));await signOut(secondaryAuth);$("userForm").reset();toggleEmployeeLink();closeSimple("userModal");showToast("User account created and department assigned.");}catch(err){console.error(err);$("userError").textContent=err?.code==="auth/email-already-in-use"?"This email already has a Firebase Authentication account.":(err?.message||"Unable to create user. Check Firebase Authentication and Firestore rules.");}finally{btn.disabled=false;btn.textContent="Create user account";}}
+async function addPreset(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const label=$("presetLabel").value.trim(),start=$("presetStart").value,end=$("presetEnd").value;$("presetError").textContent="";if(!label||!start||!end||end<=start){$("presetError").textContent="Enter a label and valid same-day time range.";return}if(shiftTemplates.some(p=>p.label.toLowerCase()===label.toLowerCase())){$("presetError").textContent="Shift option already exists.";return}try{await addDoc(collection(db,"shiftTemplates"),{label,start,end,createdAt:serverTimestamp()});await loadData();closeSimple("presetModal");$("presetForm").reset();showToast("Shift option saved.")}catch(err){console.error(err);$("presetError").textContent="Unable to save shift option."}}
+function applyPreset(){const p=shiftTemplates.find((x,i)=>(x.id||`local-${i}`)===$("shiftPresetSelect").value);if(!p)return;if(![...$("shiftName").options].some(o=>o.value===p.label)){const o=document.createElement("option");o.textContent=p.label;$("shiftName").append(o)}$("shiftName").value=p.label;document.querySelectorAll(".day-edit-row").forEach(row=>{if(row.querySelector(".day-enabled").checked&&row.querySelector(".assignment-type").value==="regular"){row.querySelector(".time-in").value=p.start;row.querySelector(".time-out").value=p.end}})}
+function validate(data){if(!data.employeeId)return"Select an employee.";if(!data.startDate||!data.endDate)return"Select a start and end date.";if(data.endDate<data.startDate)return"End date cannot be earlier than start date.";if(!Object.keys(data.days).length)return"Select at least one working day.";for(const[day,v]of Object.entries(data.days)){if(v.type==="custom"&&!v.label)return`${day}: enter a custom assignment name, e.g. YAKAP.`;if(v.type!=="custom"&&(!v.start||!v.end||v.end<=v.start))return`${day}: time-out must be later than time-in.`;}return""}
+async function saveSchedule(e){e.preventDefault();if(!canManage()){showToast("Schedule permission required.");return}const selectedEmployee=employees.find(x=>x.id===$("employeeSelect").value);const data={employeeId:$("employeeSelect").value,department:selectedEmployee?.department||userProfile.department||"",startDate:$("startDate").value,endDate:$("endDate").value,shiftName:$("shiftName").value,days:collectDays(),notes:$("notes").value.trim(),updatedAt:serverTimestamp()};const id=$("scheduleId").value;const error=validate(data);if(error){$("formError").textContent=error;return}try{if(id)await updateDoc(doc(db,"schedules",id),data);else{data.createdAt=serverTimestamp();await addDoc(collection(db,"schedules"),data)}$("scheduleForm").reset();$("scheduleId").value="";$("scheduleModal").classList.add("hidden");await loadData();showToast(id?"Schedule updated.":"Schedule saved. Form cleared.")}catch(err){console.error(err);$("formError").textContent="Unable to save schedule. Check Firestore rules."}}
+function renderSavedSchedules(){
+ const host=$("savedSchedules");if(!host)return;
+ if(!canManage()){host.innerHTML='<span class="saved-empty">Saved schedule editing is available to administrators and schedulers.</span>';return;}
+ if(!schedules.length){host.innerHTML='<span class="saved-empty">No saved schedules yet.</span>';return;}
+ const sorted=[...schedules].sort((x,y)=>(y.startDate||"").localeCompare(x.startDate||""));
+ host.innerHTML=sorted.map(s=>`<div class="saved-item"><div><strong>${safeText(employeeName(s.employeeId))}</strong><small>${safeText(s.startDate||"")} to ${safeText(s.endDate||"")} · ${Object.keys(s.days||{}).length} assigned day(s)</small><small>${safeText(s.shiftName||"Schedule")}</small></div><button class="btn btn-light saved-edit" data-id="${safeText(s.id)}">Open / Edit</button></div>`).join("");
+ host.querySelectorAll(".saved-edit").forEach(btn=>btn.addEventListener("click",()=>{const schedule=schedules.find(s=>s.id===btn.dataset.id);if(schedule){$("savedSchedulesModal").classList.add("hidden");openModal(schedule)}}));
+}
+function updateCellEditorFields(){const type=$("cellAssignmentType").value;$("cellRegularFields").classList.toggle("hidden",type!=="regular");$("cellCustomFields").classList.toggle("hidden",type!=="custom")}
+function openCellEditor(empId,key){if(!canManage()){showToast("You have view-only access to this schedule.");return}const date=new Date(key+"T00:00:00"),dayName=DAYS[(date.getDay()+6)%7],schedule=findScheduleFor(empId,key),shift=getShiftFor(empId,date);$("cellEmployeeId").value=empId;$("cellDate").value=key;$("cellEditTitle").textContent=employeeName(empId);$("cellEditSubtitle").textContent=date.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});$("cellEditError").textContent="";$("cellAssignmentType").value=!shift?"off":shift.type==="custom"?"custom":"regular";$("cellTimeIn").value=shift?.start||"08:00";$("cellTimeOut").value=shift?.end||"17:00";$("cellCustomName").value=shift?.label||"";$("cellEditForm").dataset.scheduleId=schedule?.id||"";updateCellEditorFields();$("cellEditModal").classList.remove("hidden")}
+async function saveCellAssignment(e){e.preventDefault();if(!canManage())return;const empId=$("cellEmployeeId").value,key=$("cellDate").value,type=$("cellAssignmentType").value;let assignment;if(type==="regular"){const start=$("cellTimeIn").value,end=$("cellTimeOut").value;if(!start||!end||end<=start){$("cellEditError").textContent="Time-out must be later than time-in.";return}assignment={enabled:true,type:"regular",start,end,breakStart:"12:00"}}else if(type==="custom"){const label=$("cellCustomName").value.trim();if(!label){$("cellEditError").textContent="Enter a custom assignment name, e.g. YAKAP.";return}assignment={enabled:true,type:"custom",label}}else assignment={type:"off"};const scheduleId=$("cellEditForm").dataset.scheduleId;try{if(scheduleId){await updateDoc(doc(db,"schedules",scheduleId),{["dateAssignments."+key]:assignment,updatedAt:serverTimestamp()})}else{await addDoc(collection(db,"schedules"),{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:key,endDate:key,shiftName:"Daily assignment",days:{},dateAssignments:{[key]:assignment},createdAt:serverTimestamp(),updatedAt:serverTimestamp()})}$("cellEditModal").classList.add("hidden");await loadData();showToast("Daily assignment updated.")}catch(err){console.error(err);$("cellEditError").textContent="Unable to update this assignment. Check Firestore rules."}}
+function applyPeriod(){const a=$("periodStart").value,b=$("periodEnd").value;if(!a||!b||b<a){showToast("Please select a valid date range.");return}const start=new Date(`${a}T00:00:00`),end=new Date(`${b}T00:00:00`);const days=Math.round((end-start)/86400000)+1;if(days>31){showToast("Choose a date range of 31 days or fewer for printing.");return}periodStart=start;periodEnd=end;renderSheet()}
+async function showCorrectEntryScreen(){
+  try {
+    const setupSnap=await getDoc(doc(db,"system","setup"));
+    const needsSetup=!setupSnap.exists() || setupSnap.data()?.initialized!==true;
+    $("setupForm").classList.toggle("hidden",!needsSetup);
+    $("loginForm").classList.toggle("hidden",needsSetup);
+    $("loginScreen").classList.remove("hidden");
+    if(needsSetup) $("connectionText").textContent="Initial setup required";
+  } catch(err) {
+    console.error(err);
+    $("setupForm").classList.add("hidden");
+    $("loginForm").classList.remove("hidden");
+    $("loginScreen").classList.remove("hidden");
+    $("loginError").textContent="Unable to check first-time setup. Check the Firestore rules for system/setup.";
+  }
+}
+
+async function createFirstAdmin(e){
+  e.preventDefault();
+  const name=$("setupName").value.trim(), email=$("setupEmail").value.trim();
+  const password=$("setupPassword").value, confirmPassword=$("setupConfirmPassword").value;
+  $("setupError").textContent="";
+  if(!name){$("setupError").textContent="Enter the administrator's full name.";return;}
+  if(password.length<8){$("setupError").textContent="Password must contain at least 8 characters.";return;}
+  if(password!==confirmPassword){$("setupError").textContent="Passwords do not match.";return;}
+  const button=$("setupBtn");button.disabled=true;button.textContent="Creating administrator…";
+  let newUser=null;
+  isBootstrapping=true;
+  try{
+    const credential=await createUserWithEmailAndPassword(auth,email,password);
+    newUser=credential.user;
+    const batch=writeBatch(db);
+    batch.set(doc(db,"system","setup"),{initialized:true,ownerUid:newUser.uid,createdAt:serverTimestamp()});
+    batch.set(doc(db,"users",newUser.uid),{name,email,role:"admin",createdAt:serverTimestamp()});
+    await batch.commit();
+    currentUser=newUser;userProfile={name,email,role:"admin"};
+    $("setupForm").reset();$("loginScreen").classList.add("hidden");
+    await loadData();showToast("First administrator created successfully.");
+  }catch(err){
+    console.error(err);
+    if(newUser) await signOut(auth).catch(()=>{});
+    const message=err?.code==="auth/email-already-in-use" ? "This email already has a Firebase Authentication account. Sign in instead or use another email." : err?.code==="permission-denied" ? "Setup was already claimed or Firestore rules are not updated. Refresh and sign in with the existing administrator." : (err?.message||"Unable to create the first administrator.");
+    $("setupError").textContent=message;
+    await showCorrectEntryScreen();
+  }finally{isBootstrapping=false;button.disabled=false;button.textContent="Create administrator account";}
+}
+
+function init(){
+ const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
+ $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
+ $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(cell)openCellEditor(cell.dataset.employee,cell.dataset.date)});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+ $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
+ $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
+ $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
+ $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";openSimple("employeeModal")});
+ $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();toggleEmployeeLink();$("newUserDepartment").value=userProfile?.department||"";openSimple("userModal")});
+ $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
+ $("closeEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("cancelEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("employeeForm").addEventListener("submit",addEmployee);
+ const showPreset=()=>{$("presetForm").reset();$("presetError").textContent="";openSimple("presetModal")};
+ $("openPresetBtn").addEventListener("click",showPreset);$("modalAddPresetBtn").addEventListener("click",showPreset);$("closePresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("cancelPresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("presetForm").addEventListener("submit",addPreset);$("shiftPresetSelect").addEventListener("change",applyPreset);
+ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginError").textContent="";$("loginBtn").disabled=true;try{await signInWithEmailAndPassword(auth,$("loginEmail").value.trim(),$("loginPassword").value)}catch(err){console.error(err);$("loginError").textContent="Sign-in failed. Check your email, password, and Firebase Authentication settings."}finally{$("loginBtn").disabled=false}});
+ $("setupForm").addEventListener("submit",createFirstAdmin);
+ $("logoutBtn").addEventListener("click",()=>signOut(auth));
+}
+init();
+try{
+ if(firebaseConfig.apiKey==="YOUR_API_KEY"||firebaseConfig.projectId==="YOUR_PROJECT_ID") throw new Error("Add your Firebase configuration in js/firebase-config.js.");
+ const app=initializeApp(firebaseConfig);db=getFirestore(app);auth=getAuth(app);
+ onAuthStateChanged(auth,async user=>{
+   if(isBootstrapping) return;
+   currentUser=user;userProfile=null;
+   if(!user){$("userRole").textContent="";$("connectionText").textContent="Sign in required";employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
+   try{
+     const profileSnap=await getDoc(doc(db,"users",user.uid));
+     if(!profileSnap.exists()) { await signOut(auth);await showCorrectEntryScreen();$("loginError").textContent="This account has no assigned role. Ask the administrator to create your user profile.";return; }
+     userProfile=profileSnap.data();
+     if(!["admin","scheduler","employee"].includes(userProfile.role)) throw new Error("Invalid account role. Contact your administrator.");
+     if(userProfile.role==="employee"&&!userProfile.employeeId) throw new Error("Employee account is not linked to an employee record.");
+     $("loginScreen").classList.add("hidden");await loadData();
+   }catch(err){console.error(err);$("loginScreen").classList.remove("hidden");$("loginError").textContent=err.message||"Unable to load your user profile.";await signOut(auth).catch(()=>{});}
+ });
+}catch(err){console.error(err);$("loginScreen").classList.remove("hidden");$("loginError").textContent=err.message;$("connectionText").textContent="Firebase setup required";$("sheetBody").innerHTML=`<tr><td colspan="18" class="loading">${safeText(err.message)}</td></tr>`;}
