@@ -144,3 +144,4 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
  .sheet-bottom{margin-top:8px}.legend-area{background:none;border:0;padding:0}
  .legend-heading{font-size:11px}.legend-item{font-size:10px}.legend-swatch{width:36px;height:12px}
 }
+.schedule-sheet tbody td.staff-name.can-edit{cursor:pointer}.schedule-sheet tbody td.staff-name.can-edit:hover .staff-label{color:var(--brand-blue);text-decoration:underline;text-underline-offset:3px}
