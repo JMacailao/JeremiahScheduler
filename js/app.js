@@ -227,6 +227,69 @@ async function deletePreset(id,btn){
 function updateCellEditorFields(){const type=$("cellAssignmentType").value;$("cellRegularFields").classList.toggle("hidden",type!=="regular");$("cellCustomFields").classList.toggle("hidden",type!=="custom")}
 function openCellEditor(empId,key){if(!canManage()){showToast("You have view-only access to this schedule.");return}const date=new Date(key+"T00:00:00"),dayName=DAYS[(date.getDay()+6)%7],schedule=findScheduleFor(empId,key),shift=getShiftFor(empId,date);$("cellEmployeeId").value=empId;$("cellDate").value=key;$("cellEditTitle").textContent=employeeName(empId);$("cellEditSubtitle").textContent=date.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});$("cellEditError").textContent="";$("cellAssignmentType").value=!shift?"off":shift.type==="custom"?"custom":"regular";$("cellTimeIn").value=shift?.start||"08:00";$("cellTimeOut").value=shift?.end||"17:00";$("cellCustomName").value=shift?.label||"";$("cellEditForm").dataset.scheduleId=schedule?.id||"";updateCellEditorFields();$("cellEditModal").classList.remove("hidden")}
 async function saveCellAssignment(e){e.preventDefault();if(!canManage())return;const empId=$("cellEmployeeId").value,key=$("cellDate").value,type=$("cellAssignmentType").value;let assignment;if(type==="regular"){const start=$("cellTimeIn").value,end=$("cellTimeOut").value;if(!start||!end||end<=start){$("cellEditError").textContent="Time-out must be later than time-in.";return}assignment={enabled:true,type:"regular",start,end,breakStart:"12:00"}}else if(type==="custom"){const label=$("cellCustomName").value.trim();if(!label){$("cellEditError").textContent="Enter a custom assignment name, e.g. YAKAP.";return}assignment={enabled:true,type:"custom",label}}else assignment={type:"off"};const scheduleId=$("cellEditForm").dataset.scheduleId;try{if(scheduleId){await updateDoc(doc(db,"schedules",scheduleId),{["dateAssignments."+key]:assignment,updatedAt:serverTimestamp()})}else{await addDoc(collection(db,"schedules"),{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:key,endDate:key,shiftName:"Daily assignment",days:{},dateAssignments:{[key]:assignment},createdAt:serverTimestamp(),updatedAt:serverTimestamp()})}$("cellEditModal").classList.add("hidden");await loadData();showToast("Daily assignment updated.")}catch(err){console.error(err);$("cellEditError").textContent="Unable to update this assignment. Check Firestore rules."}}
+// ---- Excel export (.xlsx) mirroring the on-screen sheet ----
+const EXCELJS_URL="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
+const XL_FILLS={"shift-blue":"5C9BD0","shift-orange":"F4B184","shift-yellow":"FFE49A","shift-green":"C5DFB8","shift-purple":"D4C5EF","shift-red":"E8B5B5"};
+let excelJsPromise=null;
+function loadExcelJs(){
+ if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
+ excelJsPromise??=new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=EXCELJS_URL;tag.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(new Error("Excel library did not load."));tag.onerror=()=>{excelJsPromise=null;tag.remove();reject(new Error("Could not download the Excel library. Check your internet connection."))};document.head.append(tag)});
+ return excelJsPromise;
+}
+async function exportExcel(){
+ if(!currentUser){showToast("Sign in to export.");return;}
+ const btn=$("exportExcelBtn");btn.disabled=true;btn.textContent="Preparing…";
+ try{
+  const ExcelJS=await loadExcelJs();
+  const dates=dateRange(),lastCol=dates.length+2;
+  const wb=new ExcelJS.Workbook();wb.creator="LunaGoco Shift Scheduler";wb.created=new Date();
+  const ws=wb.addWorksheet("Schedule",{views:[{state:"frozen",xSplit:1,ySplit:5}],pageSetup:{orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:0,paperSize:9,margins:{left:.3,right:.3,top:.4,bottom:.4,header:.2,footer:.2}}});
+  const fill=hex=>({type:"pattern",pattern:"solid",fgColor:{argb:"FF"+hex}});
+  const border={top:{style:"thin",color:{argb:"FF777777"}},left:{style:"thin",color:{argb:"FF777777"}},bottom:{style:"thin",color:{argb:"FF777777"}},right:{style:"thin",color:{argb:"FF777777"}}};
+  const center={horizontal:"center",vertical:"middle",wrapText:true};
+  const style=(cell,{bg,color="FF171717",bold=false,size=10}={})=>{cell.border=border;cell.alignment=center;cell.font={name:"Arial",size,bold,color:{argb:color}};if(bg)cell.fill=fill(bg)};
+  // Title block
+  const title=document.querySelector(".report-title h1")?.textContent.trim()||"SCHEDULE";
+  ws.mergeCells(1,1,1,lastCol);ws.getCell(1,1).value="LunaGoco Medical Center Inc. — Calapan City, Oriental Mindoro, Philippines";ws.getCell(1,1).font={name:"Arial",size:10,color:{argb:"FF555555"}};
+  ws.mergeCells(2,1,2,lastCol);ws.getCell(2,1).value=title;ws.getCell(2,1).font={name:"Arial",size:16,bold:true,color:{argb:"FF123E9A"}};
+  ws.mergeCells(3,1,3,lastCol);ws.getCell(3,1).value=$("periodTitle").textContent;ws.getCell(3,1).font={name:"Arial",size:12,bold:true,color:{argb:"FF8A6500"}};ws.getCell(3,1).fill=fill("FFD500");
+  // Header rows: weekday names, then day numbers
+  const weekend=d=>d.getDay()===0||d.getDay()===6;
+  const h1=ws.getRow(4),h2=ws.getRow(5);
+  h1.getCell(1).value="STAFF";style(h1.getCell(1),{bg:"6040A4",color:"FFFFFFFF",bold:true});
+  h2.getCell(1).value="";style(h2.getCell(1),{bg:"DDCFF8"});
+  dates.forEach((d,i)=>{const a=h1.getCell(i+2),b=h2.getCell(i+2);a.value=d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase();style(a,{bg:weekend(d)?"A40000":"6040A4",color:"FFFFFFFF",bold:true,size:9});b.value=d.getDate();style(b,{bg:"DDCFF8",bold:true,size:12})});
+  h1.getCell(lastCol).value="DO";style(h1.getCell(lastCol),{bg:"BBBBBB",color:"FFB00000",bold:true,size:12});style(h2.getCell(lastCol),{bg:"DDCFF8"});
+  h1.height=24;h2.height=24;
+  // Employee rows, same rules as the on-screen sheet
+  let r=6;
+  if(!employees.length){ws.mergeCells(r,1,r,lastCol);ws.getCell(r,1).value="No employees yet.";r++;}
+  employees.forEach(emp=>{
+   const row=ws.getRow(r++);let doCount=0;
+   row.getCell(1).value=(emp.name||"").toUpperCase();style(row.getCell(1),{bg:"DDCFF8"});
+   dates.forEach((d,i)=>{const c=row.getCell(i+2),shift=getShiftFor(emp.id,d);
+    if(!shift){doCount++;c.value="DO";style(c,{bg:"FFF000",color:"FFF00000",bold:true,size:11});}
+    else if(shift.type==="custom"){c.value=shift.label||"CUSTOM";style(c,{bg:XL_FILLS["shift-purple"],size:9});}
+    else{c.value=shiftCode(shift);style(c,{bg:XL_FILLS[colorClass(shift)]||XL_FILLS["shift-purple"],size:9});c.note=`${formatTime(shift.start)} - ${formatTime(shift.end)}`;}
+   });
+   const cc=row.getCell(lastCol);cc.value=doCount;style(cc,{color:"FFB00000",bold:true,size:12});row.height=22;
+  });
+  // Legend
+  r++;ws.getCell(r,1).value="LEGEND:";ws.getCell(r,1).font={name:"Arial",size:10,bold:true,color:{argb:"FF123E9A"}};r++;
+  const seen=new Map();shiftTemplates.forEach(p=>{const k=`${p.start}|${p.end}`;if(!seen.has(k))seen.set(k,p)});
+  const legend=[...[...seen.values()].map(p=>[XL_FILLS[colorClass(p)],`${p.label} (${shortTime(p.start)}-${shortTime(p.end)})`]),[XL_FILLS["shift-purple"],"Custom assignment (e.g. YAKAP)"],["FFF000","Day Off (DO)"]];
+  legend.forEach(([bg,label])=>{const sw=ws.getCell(r,1);sw.fill=fill(bg);sw.border=border;const lc=ws.getCell(r,2);lc.value=label;lc.font={name:"Arial",size:9};ws.mergeCells(r,2,r,Math.min(lastCol,8));r++;});
+  // Column widths
+  ws.getColumn(1).width=Math.max(16,...employees.map(e=>(e.name||"").length+2));
+  for(let c=2;c<lastCol;c++)ws.getColumn(c).width=7.5;ws.getColumn(lastCol).width=6;
+  ws.pageSetup.printArea=`A1:${ws.getColumn(lastCol).letter}${r}`;
+  const buf=await wb.xlsx.writeBuffer();
+  const blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`Schedule_${dateKey(periodStart)}_to_${dateKey(periodEnd)}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  showToast("Excel file downloaded.");
+ }catch(err){console.error(err);showToast(err?.message||"Unable to export to Excel.");}
+ finally{btn.disabled=false;btn.textContent="Export to Excel";}
+}
 function applyPeriod(){const a=$("periodStart").value,b=$("periodEnd").value;if(!a||!b||b<a){showToast("Please select a valid date range.");return}const start=new Date(`${a}T00:00:00`),end=new Date(`${b}T00:00:00`);const days=Math.round((end-start)/86400000)+1;if(days>31){showToast("Choose a date range of 31 days or fewer for printing.");return}periodStart=start;periodEnd=end;renderSheet()}
 async function showCorrectEntryScreen(){
   try {
@@ -278,7 +341,7 @@ async function createFirstAdmin(e){
 function init(){
  const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
  $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
- $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b&&!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move))});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(cell)openCellEditor(cell.dataset.employee,cell.dataset.date)});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+ $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b&&!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move))});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(cell)openCellEditor(cell.dataset.employee,cell.dataset.date)});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
