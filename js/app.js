@@ -39,7 +39,7 @@ function renderSheet(){
  const headerCells=dates.map(d=>`<th class="day-head${isWeekend(d)?" weekend":""}"><span class="dow">${d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase()}</span><span class="dom">${d.getDate()}</span></th>`).join("");
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerCells}<th class="count-head">DO</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
- else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit · Ctrl+click to select several">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit · Ctrl+click to select several">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit · Ctrl+click to select several">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td data-employee-id="${safeText(emp.id)}" class="staff-name${canManage()?" has-move":""}${isAdmin()?" can-edit":""}"${isAdmin()?' title="Click to edit name · drag to reorder"':canManage()?' title="Drag to reorder"':""}><div class="staff-inner"><span class="staff-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span class="staff-label">${safeText(emp.name)}</span>${move}</div></td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to select · double-click to edit · Ctrl+click to select several">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to select · double-click to edit · Ctrl+click to select several">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to select · double-click to edit · Ctrl+click to select several">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td data-employee-id="${safeText(emp.id)}" class="staff-name${canManage()?" has-move":""}${isAdmin()?" can-edit":""}"${isAdmin()?' title="Click to edit name · drag to reorder"':canManage()?' title="Drag to reorder"':""}><div class="staff-inner"><span class="staff-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span class="staff-label">${safeText(emp.name)}</span>${move}</div></td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  fitStaffColumn();
  if(typeof selectedCells!=="undefined"){const valid=new Set();document.querySelectorAll("#sheetBody [data-cell-edit]").forEach(c=>valid.add(`${c.dataset.employee}|${c.dataset.date}`));[...selectedCells].forEach(k=>{if(!valid.has(k))selectedCells.delete(k)});refreshSelectionUI();}
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
@@ -299,8 +299,8 @@ async function deletePreset(id,btn){
  catch(err){console.error(err);btn.disabled=false;btn.textContent="Delete";$("presetError").textContent="Unable to delete shift option. Check Firestore rules."}
 }
 // Quick shift radio buttons in the daily assignment editor
-function syncCellShiftRadio(){const key=`${$("cellTimeIn").value}|${$("cellTimeOut").value}`;document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>{r.checked=r.value===key})}
-function applyCellShiftRadio(e){const[start,end]=e.target.value.split("|");$("cellTimeIn").value=start;$("cellTimeOut").value=end;$("cellEditError").textContent=""}
+function syncCellShiftRadio(){const regular=$("cellAssignmentType").value==="regular",key=`${$("cellTimeIn").value}|${$("cellTimeOut").value}`;document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>{r.checked=regular&&r.value===key})}
+function applyCellShiftRadio(e){const[start,end]=e.target.value.split("|");$("cellTimeIn").value=start;$("cellTimeOut").value=end;$("cellEditError").textContent="";if($("cellAssignmentType").value!=="regular"){$("cellAssignmentType").value="regular";updateCellEditorFields();}}
 function updateCellEditorFields(){const type=$("cellAssignmentType").value;$("cellRegularFields").classList.toggle("hidden",type!=="regular");$("cellCustomFields").classList.toggle("hidden",type!=="custom")}
 function openCellEditor(empId,key){if(!canManage()){showToast("You have view-only access to this schedule.");return}const date=new Date(key+"T00:00:00"),dayName=DAYS[(date.getDay()+6)%7],schedule=findScheduleFor(empId,key),shift=getShiftFor(empId,date);$("cellEmployeeId").value=empId;$("cellDate").value=key;$("cellEditTitle").textContent=employeeName(empId);$("cellEditSubtitle").textContent=date.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});$("cellEditError").textContent="";$("cellAssignmentType").value=!shift?"off":shift.type==="custom"?"custom":"regular";$("cellTimeIn").value=shift?.start||"08:00";$("cellTimeOut").value=shift?.end||"17:00";syncCellShiftRadio();$("cellCustomName").value=shift?.label||"";$("cellEditForm").dataset.scheduleId=schedule?.id||"";$("cellEditForm").dataset.multi="";updateCellEditorFields();$("cellEditModal").classList.remove("hidden")}
 async function saveCellAssignment(e){
@@ -313,7 +313,8 @@ async function saveCellAssignment(e){
  const targets=multi?[...selectedCells].map(k=>k.split("|")):[[$("cellEmployeeId").value,$("cellDate").value]];
  const btn=$("saveCellEdit");btn.disabled=true;
  try{
-  await applyAssignments(targets,assignment);
+  const record=await applyAssignments(targets,assignment);
+  pushUndo(multi?`edit of ${targets.length} cells`:"cell edit",record,targets);
   $("cellEditModal").classList.add("hidden");if(multi)clearSelection();await loadData();
   showToast(multi?`${targets.length} assignments updated.`:"Daily assignment updated.");
  }catch(err){console.error(err);$("cellEditError").textContent="Unable to update the assignment. Check Firestore rules.";}
@@ -323,17 +324,43 @@ async function saveCellAssignment(e){
 // overridden there; the rest go into one new "Daily assignment" schedule per employee.
 async function applyAssignments(targets,assignment){
  // Each target is [employeeId, dateKey] or [employeeId, dateKey, ownAssignment].
- const updates=new Map(),creates=new Map(),valueFor=new Map();
+ const updates=new Map(),creates=new Map(),valueFor=new Map(),undo={updates:[],creates:[]};
  targets.forEach(([empId,key,own])=>{
   const value=own||assignment;valueFor.set(`${empId}|${key}`,value);
   const sch=findScheduleFor(empId,key);
-  if(sch){if(!updates.has(sch.id))updates.set(sch.id,{updatedAt:serverTimestamp()});updates.get(sch.id)["dateAssignments."+key]=value;}
+  if(sch){if(!updates.has(sch.id))updates.set(sch.id,{updatedAt:serverTimestamp()});updates.get(sch.id)["dateAssignments."+key]=value;
+   const prev=sch.dateAssignments&&Object.prototype.hasOwnProperty.call(sch.dateAssignments,key)?JSON.parse(JSON.stringify(sch.dateAssignments[key])):undefined;
+   undo.updates.push({id:sch.id,key,prev});}
   else{if(!creates.has(empId))creates.set(empId,[]);creates.get(empId).push(key);}
  });
  const ops=[];
  updates.forEach((data,id)=>ops.push(b=>b.update(doc(db,"schedules",id),data)));
- creates.forEach((keys,empId)=>{keys.sort();ops.push(b=>b.set(doc(collection(db,"schedules")),{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,valueFor.get(`${empId}|${k}`)])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
+ creates.forEach((keys,empId)=>{keys.sort();const ref=doc(collection(db,"schedules"));undo.creates.push({id:ref.id,keys:[...keys]});ops.push(b=>b.set(ref,{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,valueFor.get(`${empId}|${k}`)])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
  for(let i=0;i<ops.length;i+=450){const batch=writeBatch(db);ops.slice(i,i+450).forEach(op=>op(batch));await batch.commit();}
+ return undo;
+}
+// ---- Undo (Ctrl+Z) for cell edits, bulk edits and pastes ----
+const undoStack=[];const UNDO_LIMIT=50;
+function pushUndo(label,record,targets){undoStack.push({label,record,cells:targets.map(([e,d])=>`${e}|${d}`)});if(undoStack.length>UNDO_LIMIT)undoStack.shift();}
+let undoing=false;
+async function undoLast(){
+ if(!canManage()||undoing)return;
+ const last=undoStack.pop();if(!last){showToast("Nothing to undo.");return;}
+ undoing=true;
+ try{
+  const byDoc=new Map();
+  last.record.updates.forEach(({id,key,prev})=>{if(!byDoc.has(id))byDoc.set(id,{updatedAt:serverTimestamp()});byDoc.get(id)["dateAssignments."+key]=prev===undefined?deleteField():prev;});
+  const ops=[];
+  byDoc.forEach((data,id)=>ops.push(b=>b.update(doc(db,"schedules",id),data)));
+  // Schedules the edit created are removed again. Only admins may delete schedules,
+  // so for schedulers the new schedule is emptied instead.
+  last.record.creates.forEach(({id,keys})=>ops.push(b=>isAdmin()?b.delete(doc(db,"schedules",id)):b.update(doc(db,"schedules",id),{...Object.fromEntries(keys.map(k=>["dateAssignments."+k,deleteField()])),updatedAt:serverTimestamp()})));
+  for(let i=0;i<ops.length;i+=450){const batch=writeBatch(db);ops.slice(i,i+450).forEach(op=>op(batch));await batch.commit();}
+  selectedCells.clear();last.cells.forEach(k=>selectedCells.add(k));
+  await loadData();
+  showToast(`Undone: ${last.label}${undoStack.length?` · ${undoStack.length} more to undo`:""}`);
+ }catch(err){console.error(err);undoStack.push(last);showToast("Unable to undo. Check Firestore rules.");}
+ finally{undoing=false;}
 }
 // ---- Ctrl/Cmd+click multi-selection of schedule cells ----
 const selectedCells=new Set();
@@ -371,7 +398,8 @@ async function pasteCells(keys){
  }
  if(!targets.length){showToast("The copied cells don't fit there.");return;}
  try{
-  await applyAssignments(targets);
+  const record=await applyAssignments(targets);
+  pushUndo(`paste of ${targets.length} cell${targets.length===1?"":"s"}`,record,targets);
   selectedCells.clear();targets.forEach(([e,d])=>selectedCells.add(`${e}|${d}`));
   await loadData();
   showToast(`Pasted ${targets.length} cell${targets.length===1?"":"s"}${skipped?` (${skipped} went past the end of the sheet and were skipped)`:""}.`);
@@ -404,6 +432,7 @@ function showCellMenu(e,cell){
  cellMenuTarget=inSel?{multi:true}:{emp:cell.dataset.employee,date:cell.dataset.date};
  $("cellMenuEditLabel").textContent=inSel?`Edit ${selectedCells.size} selected cells`:"Edit this cell";
  $("cellMenuCancelLabel").textContent=selectedCells.size?"Cancel selection":"Cancel";
+ $("cellMenuUndo").disabled=!undoStack.length;
  $("cellMenuCopyLabel").textContent=inSel?`Copy ${selectedCells.size} cells`:"Copy";
  $("cellMenuPaste").disabled=!cellClipboard;$("cellMenuPasteLabel").textContent=cellClipboard?(inSel&&cellClipboard.cells.length===1?`Paste into ${selectedCells.size} cells`:`Paste ${cellClipboard.cells.length} cell${cellClipboard.cells.length===1?"":"s"}`):"Paste";
  const m=$("cellMenu");m.classList.remove("hidden");
@@ -413,6 +442,7 @@ function showCellMenu(e,cell){
 }
 function toggleCellSelection(cell){const k=`${cell.dataset.employee}|${cell.dataset.date}`;selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};selectedCells.has(k)?selectedCells.delete(k):selectedCells.add(k);refreshSelectionUI()}
 function clearSelection(){selectedCells.clear();refreshSelectionUI()}
+function editSelection(){if(selectedCells.size===1){const[e,d]=[...selectedCells][0].split("|");openCellEditor(e,d);}else openMultiCellEditor();}
 function openMultiCellEditor(){
  if(!canManage()||!selectedCells.size)return;
  const cells=[...selectedCells].map(k=>k.split("|"));
@@ -544,23 +574,27 @@ async function createFirstAdmin(e){
 function init(){
  const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
  $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
- $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b){if(!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move));return;}const cell=e.target.closest("td.staff-name");if(!cell||Date.now()-suppressNameClick<400||!isAdmin())return;const id=cell.dataset.employeeId;if(id)openEditEmployee(id)});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell)return;if(e.shiftKey&&canManage()){e.preventDefault();selectRange(cell,e.ctrlKey||e.metaKey);return;}if((e.ctrlKey||e.metaKey)&&canManage()){e.preventDefault();toggleCellSelection(cell);return;}if(selectedCells.size)clearSelection();selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};openCellEditor(cell.dataset.employee,cell.dataset.date)});
+ $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b){if(!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move));return;}const cell=e.target.closest("td.staff-name");if(!cell||Date.now()-suppressNameClick<400||!isAdmin())return;const id=cell.dataset.employeeId;if(id)openEditEmployee(id)});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell)return;if(e.shiftKey&&canManage()){e.preventDefault();selectRange(cell,e.ctrlKey||e.metaKey);return;}if((e.ctrlKey||e.metaKey)&&canManage()){e.preventDefault();toggleCellSelection(cell);return;}if(!canManage())return;selectedCells.clear();selectedCells.add(`${cell.dataset.employee}|${cell.dataset.date}`);selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};refreshSelectionUI()});
+ // Double-click opens the time editor for that cell.
+ document.addEventListener("dblclick",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell||e.ctrlKey||e.metaKey||e.shiftKey)return;getSelection()?.removeAllRanges();selectedCells.clear();selectedCells.add(`${cell.dataset.employee}|${cell.dataset.date}`);selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};refreshSelectionUI();openCellEditor(cell.dataset.employee,cell.dataset.date)});
  // Stop Shift+click from highlighting page text.
  $("sheetBody").addEventListener("mousedown",e=>{if(e.shiftKey&&e.target.closest("[data-cell-edit]"))e.preventDefault()});
  $("sheetBody").addEventListener("contextmenu",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell||!canManage())return;e.preventDefault();showCellMenu(e,cell)});
  $("cellMenuEdit").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(!t)return;if(t.multi)openMultiCellEditor();else{if(selectedCells.size)clearSelection();selectionAnchor={emp:t.emp,date:t.date};openCellEditor(t.emp,t.date)}});
- $("cellMenuCancel").addEventListener("click",()=>{hideCellMenu();clearSelection()});
+ $("cellMenuCancel").addEventListener("click",()=>{hideCellMenu();clearSelection()});$("cellMenuUndo").addEventListener("click",()=>{hideCellMenu();undoLast()});
  const menuKeys=t=>t.multi?[...selectedCells]:[`${t.emp}|${t.date}`];
  $("cellMenuCopy").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(t)copyCells(menuKeys(t))});
  $("cellMenuPaste").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(!t)return;if(!t.multi){selectedCells.clear();selectionAnchor={emp:t.emp,date:t.date};}pasteCells(menuKeys(t))});
  document.addEventListener("mousedown",e=>{if(!$("cellMenu").classList.contains("hidden")&&!e.target.closest("#cellMenu"))hideCellMenu()});
- window.addEventListener("scroll",hideCellMenu,true);window.addEventListener("resize",hideCellMenu);$("editSelectionBtn").addEventListener("click",openMultiCellEditor);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{
+ window.addEventListener("scroll",hideCellMenu,true);window.addEventListener("resize",hideCellMenu);$("editSelectionBtn").addEventListener("click",editSelection);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==="z"&&shortcutsAllowed()){e.preventDefault();hideCellMenu();undoLast();return;}
+  if(e.key==="Enter"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&selectedCells.size&&shortcutsAllowed()&&$("cellMenu").classList.contains("hidden")&&!document.activeElement?.closest("button,a")){e.preventDefault();editSelection();return;}
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&["c","v"].includes(e.key.toLowerCase())&&shortcutsAllowed()){
    if(e.key.toLowerCase()==="c"){const keys=currentTargetKeys();if(!keys.length||(!selectedCells.size&&getSelection().toString()))return;e.preventDefault();copyCells(keys);}
    else{if(!cellClipboard)return;e.preventDefault();hideCellMenu();pasteCells(currentTargetKeys());}
    return;
   }
-  if(e.key!=="Escape")return;if(!$("cellMenu").classList.contains("hidden")){hideCellMenu();return;}if(selectedCells.size&&$("cellEditModal").classList.contains("hidden")){clearSelection();return;}if($("cellEditModal").classList.contains("hidden"))clearCopied()});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+  if(e.key!=="Escape")return;if(!$("cellMenu").classList.contains("hidden")){hideCellMenu();return;}if(selectedCells.size&&$("cellEditModal").classList.contains("hidden")){clearSelection();return;}if($("cellEditModal").classList.contains("hidden"))clearCopied()});$("cellAssignmentType").addEventListener("change",()=>{updateCellEditorFields();syncCellShiftRadio()});document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
@@ -583,7 +617,7 @@ try{
  onAuthStateChanged(auth,async user=>{
    if(isBootstrapping) return;
    currentUser=user;userProfile=null;
-   if(!user){$("userRole").textContent="";$("connectionText").textContent="Sign in required";$("connectionText").classList.remove("online");employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
+   if(!user){undoStack.length=0;$("userRole").textContent="";$("connectionText").textContent="Sign in required";$("connectionText").classList.remove("online");employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
    try{
      const profileSnap=await getDoc(doc(db,"users",user.uid));
      if(!profileSnap.exists()) { await signOut(auth);await showCorrectEntryScreen();$("loginError").textContent="This account has no assigned role. Ask the administrator to create your user profile.";return; }

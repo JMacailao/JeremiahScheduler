@@ -162,3 +162,4 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
 .schedule-sheet tbody td.cell-copied.cell-selected{outline:3px solid #1f5fd6;outline-offset:-3px}
 @keyframes copied-pulse{50%{outline-color:#1f5fd655}}
 @media (prefers-reduced-motion:reduce){.schedule-sheet tbody td.cell-copied{animation:none}}
+#cellEditForm .shift-radios{margin-bottom:12px}
