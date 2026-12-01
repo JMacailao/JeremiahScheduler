@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, getDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, deleteField, doc, getDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
@@ -189,8 +189,46 @@ async function openManageUsers(){
 function renderUserList(){
  const host=$("userList");
  if(!userAccounts.length){host.innerHTML='<span class="saved-empty">No user accounts yet.</span>';return;}
- host.innerHTML=userAccounts.map(u=>{const self=u.id===currentUser?.uid;const linked=u.role==="employee"?` · linked to ${safeText(employeeName(u.employeeId))}`:"";return `<div class="saved-item"><div><strong>${safeText(u.name||"Unnamed user")}${self?" (you)":""}</strong><small>${safeText(u.email||"")}</small><small>${safeText(ROLE_LABELS[u.role]||u.role||"No role")}${u.department?" · "+safeText(u.department):""}${linked}</small></div>${self?'<small>Cannot delete yourself</small>':`<button class="btn btn-danger user-delete" data-id="${safeText(u.id)}">Delete</button>`}</div>`}).join("");
+ host.innerHTML=userAccounts.map(u=>{const self=u.id===currentUser?.uid;const linked=u.role==="employee"?` · linked to ${safeText(employeeName(u.employeeId))}`:"";return `<div class="saved-item"><div><strong>${safeText(u.name||"Unnamed user")}${self?" (you)":""}</strong><small>${safeText(u.email||"")}</small><small>${safeText(ROLE_LABELS[u.role]||u.role||"No role")}${u.department?" · "+safeText(u.department):""}${linked}</small></div>${self?'<small>You cannot change or delete your own account</small>':`<div class="saved-actions"><button class="btn btn-light user-edit" data-id="${safeText(u.id)}">Edit access</button><button class="btn btn-danger user-delete" data-id="${safeText(u.id)}">Delete</button></div>`}</div>`}).join("");
+ host.querySelectorAll(".user-edit").forEach(btn=>btn.addEventListener("click",()=>openEditUser(btn.dataset.id)));
  host.querySelectorAll(".user-delete").forEach(btn=>btn.addEventListener("click",()=>deleteUserAccount(btn.dataset.id,btn)));
+}
+function toggleEditUserFields(){
+ const role=$("editUserRole").value;
+ $("editLinkEmployeeField").classList.toggle("hidden",role!=="employee");
+ $("editUserDepartmentLabel").textContent=role==="admin"?"Department (optional)":"Department";
+}
+function openEditUser(uid){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ const u=userAccounts.find(x=>x.id===uid);if(!u||uid===currentUser?.uid)return;
+ $("editUserId").value=uid;$("editUserError").textContent="";
+ $("editUserSubtitle").textContent=`${u.name||"Unnamed user"}${u.email?" · "+u.email:""}`;
+ $("editUserRole").value=["admin","scheduler","employee"].includes(u.role)?u.role:"scheduler";
+ $("editUserDepartment").value=u.department||"";
+ $("editLinkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");
+ $("editLinkEmployeeSelect").value=u.employeeId&&employees.some(e=>e.id===u.employeeId)?u.employeeId:"";
+ toggleEditUserFields();openSimple("editUserModal");
+}
+async function saveUserAccess(e){
+ e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}
+ const uid=$("editUserId").value,u=userAccounts.find(x=>x.id===uid);if(!u||uid===currentUser?.uid)return;
+ const role=$("editUserRole").value,department=$("editUserDepartment").value.trim(),employeeId=$("editLinkEmployeeSelect").value;
+ $("editUserError").textContent="";
+ if(role!=="admin"&&!department){$("editUserError").textContent="Enter a department.";return;}
+ if(role==="employee"&&!employeeId){$("editUserError").textContent="Select the employee record to link.";return;}
+ if(role==="employee"&&employees.find(x=>x.id===employeeId)?.department!==department){$("editUserError").textContent="The linked employee must belong to the selected department.";return;}
+ const name=u.name||u.email||"this user";
+ if(role==="admin"&&u.role!=="admin"&&!confirm(`Make ${name} an administrator?\n\nAdministrators have full access: they can add, edit and delete employees, schedules, shift options and other users in every department.`))return;
+ if(u.role==="admin"&&role!=="admin"&&!confirm(`Remove administrator access from ${name}?`))return;
+ const changes={role,department:department||deleteField(),employeeId:role==="employee"?employeeId:deleteField(),updatedAt:serverTimestamp()};
+ const btn=$("saveEditUserBtn");btn.disabled=true;btn.textContent="Saving…";
+ try{
+  await updateDoc(doc(db,"users",uid),changes);
+  Object.assign(u,{role,department:department||undefined,employeeId:role==="employee"?employeeId:undefined});
+  if(!u.department)delete u.department;if(!u.employeeId)delete u.employeeId;
+  closeSimple("editUserModal");renderUserList();showToast(`${name} is now ${{admin:"an administrator",scheduler:"a department scheduler",employee:"an employee"}[role]}.`);
+ }catch(err){console.error(err);$("editUserError").textContent="Unable to save changes. Check Firestore rules.";}
+ finally{btn.disabled=false;btn.textContent="Save changes";}
 }
 async function deleteUserAccount(uid,btn){
  if(!isAdmin()){showToast("Administrator access required.");return;}
@@ -363,7 +401,7 @@ function init(){
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
  $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";openSimple("employeeModal")});
  $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();toggleEmployeeLink();$("newUserDepartment").value=userProfile?.department||"";openSimple("userModal")});
- $("openManageUsersBtn").addEventListener("click",openManageUsers);["closeManageUsersModal","doneManageUsers"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageUsersModal")));$("manageUsersModal").addEventListener("click",e=>{if(e.target===$("manageUsersModal"))closeSimple("manageUsersModal")});
+ $("openManageUsersBtn").addEventListener("click",openManageUsers);$("editUserRole").addEventListener("change",toggleEditUserFields);$("editUserForm").addEventListener("submit",saveUserAccess);["closeEditUserModal","cancelEditUserModal"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("editUserModal")));$("editUserModal").addEventListener("click",e=>{if(e.target===$("editUserModal"))closeSimple("editUserModal")});["closeManageUsersModal","doneManageUsers"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageUsersModal")));$("manageUsersModal").addEventListener("click",e=>{if(e.target===$("manageUsersModal"))closeSimple("manageUsersModal")});
  $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
  $("openManageEmployeesBtn").addEventListener("click",()=>{$("manageEmployeesError").textContent="";renderEmployeeList();openSimple("manageEmployeesModal")});["closeManageEmployeesModal","doneManageEmployees"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageEmployeesModal")));$("manageEmployeesModal").addEventListener("click",e=>{if(e.target===$("manageEmployeesModal"))closeSimple("manageEmployeesModal")});
  $("closeEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("cancelEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("employeeForm").addEventListener("submit",addEmployee);
