@@ -39,7 +39,7 @@ function renderSheet(){
  const headerDates=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="date-head ${weekend?"weekend":""}">${d.getDate()}</th>`}).join("");
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
- else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=isAdmin()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${isAdmin()?" has-move":""}">${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=isAdmin()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${isAdmin()?" has-move":""}"${isAdmin()?' title="Drag to reorder"':""}>${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
  renderLegend();
 }
@@ -91,18 +91,48 @@ async function loadData(){
 }
 async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{const order=Math.max(-1,...employees.map(x=>Number.isFinite(x.order)?x.order:-1))+1;await addDoc(collection(db,"employees"),{name,position,department,active:true,order,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
 let movingRow=false;
-async function moveEmployee(empId,dir){
+async function moveEmployee(empId,dir){const i=employees.findIndex(e=>e.id===empId);await reorderEmployee(i,i+dir)}
+async function reorderEmployee(from,to){
  if(!isAdmin()||movingRow)return;
- const i=employees.findIndex(e=>e.id===empId),j=i+dir;
- if(i<0||j<0||j>=employees.length)return;
+ if(from<0||to<0||from>=employees.length||to>=employees.length||from===to)return;
  const previous=employees.map(e=>({id:e.id,order:e.order}));
- [employees[i],employees[j]]=[employees[j],employees[i]];
+ const [moved]=employees.splice(from,1);employees.splice(to,0,moved);
  // Renumber every row so the saved order is always complete and gap-free.
  const changed=[];employees.forEach((e,idx)=>{if(e.order!==idx){e.order=idx;changed.push(e)}});
  renderSheet();populateEmployees();movingRow=true;
  try{const batch=writeBatch(db);changed.forEach(e=>batch.update(doc(db,"employees",e.id),{order:e.order}));await batch.commit();}
  catch(err){console.error(err);previous.forEach(p=>{const e=employees.find(x=>x.id===p.id);if(e)e.order=p.order});employees.sort(compareEmployees);renderSheet();populateEmployees();showToast("Unable to save the new order. Check Firestore rules.");}
  finally{movingRow=false;}
+}
+// Drag a staff name to reorder rows. Pointer events work for mouse, pen and touch.
+let rowDrag=null;
+function clearDropMarks(){document.querySelectorAll("#sheetBody tr.drop-before,#sheetBody tr.drop-after").forEach(r=>r.classList.remove("drop-before","drop-after"))}
+function initRowDrag(){
+ const body=$("sheetBody");
+ body.addEventListener("pointerdown",e=>{
+  const cell=e.target.closest("td.staff-name.has-move");
+  if(!cell||e.target.closest(".row-move-btn")||e.button!==0||movingRow||!isAdmin())return;
+  const row=cell.parentElement;rowDrag={from:[...body.rows].indexOf(row),row,cell,startY:e.clientY,active:false,insert:null,pointerId:e.pointerId};
+  cell.setPointerCapture(e.pointerId);
+ });
+ body.addEventListener("pointermove",e=>{
+  if(!rowDrag||e.pointerId!==rowDrag.pointerId)return;
+  if(!rowDrag.active){if(Math.abs(e.clientY-rowDrag.startY)<5)return;rowDrag.active=true;rowDrag.row.classList.add("dragging");document.body.classList.add("row-dragging")}
+  e.preventDefault();
+  const rows=[...body.rows];let insert=rows.findIndex(r=>{const b=r.getBoundingClientRect();return e.clientY<b.top+b.height/2});if(insert<0)insert=rows.length;
+  rowDrag.insert=insert;clearDropMarks();
+  if(insert===rowDrag.from||insert===rowDrag.from+1)return;
+  if(insert<rows.length)rows[insert].classList.add("drop-before");else rows[rows.length-1].classList.add("drop-after");
+ });
+ const end=e=>{
+  if(!rowDrag||e.pointerId!==rowDrag.pointerId)return;
+  const d=rowDrag;rowDrag=null;clearDropMarks();d.row.classList.remove("dragging");document.body.classList.remove("row-dragging");
+  if(d.cell.hasPointerCapture?.(e.pointerId))d.cell.releasePointerCapture(e.pointerId);
+  if(!d.active||d.insert===null||e.type==="pointercancel")return;
+  const to=d.insert>d.from?d.insert-1:d.insert;
+  if(to!==d.from)reorderEmployee(d.from,to);
+ };
+ body.addEventListener("pointerup",end);body.addEventListener("pointercancel",end);
 }
 function renderEmployeeList(){
  const host=$("employeeList");if(!host)return;
@@ -260,7 +290,7 @@ function init(){
  $("setupForm").addEventListener("submit",createFirstAdmin);
  $("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
-init();
+init();initRowDrag();
 try{
  if(firebaseConfig.apiKey==="YOUR_API_KEY"||firebaseConfig.projectId==="YOUR_PROJECT_ID") throw new Error("Add your Firebase configuration in js/firebase-config.js.");
  const app=initializeApp(firebaseConfig);db=getFirestore(app);auth=getAuth(app);
