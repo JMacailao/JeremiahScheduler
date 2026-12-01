@@ -123,8 +123,32 @@ function renderSavedSchedules(){
  if(!canManage()){host.innerHTML='<span class="saved-empty">Saved schedule editing is available to administrators and schedulers.</span>';return;}
  if(!schedules.length){host.innerHTML='<span class="saved-empty">No saved schedules yet.</span>';return;}
  const sorted=[...schedules].sort((x,y)=>(y.startDate||"").localeCompare(x.startDate||""));
- host.innerHTML=sorted.map(s=>`<div class="saved-item"><div><strong>${safeText(employeeName(s.employeeId))}</strong><small>${safeText(s.startDate||"")} to ${safeText(s.endDate||"")} · ${Object.keys(s.days||{}).length} assigned day(s)</small><small>${safeText(s.shiftName||"Schedule")}</small></div><button class="btn btn-light saved-edit" data-id="${safeText(s.id)}">Open / Edit</button></div>`).join("");
+ host.innerHTML=sorted.map(s=>`<div class="saved-item"><div><strong>${safeText(employeeName(s.employeeId))}</strong><small>${safeText(s.startDate||"")} to ${safeText(s.endDate||"")} · ${Object.keys(s.days||{}).length} assigned day(s)</small><small>${safeText(s.shiftName||"Schedule")}</small></div><div class="saved-actions"><button class="btn btn-light saved-edit" data-id="${safeText(s.id)}">Open / Edit</button>${isAdmin()?`<button class="btn btn-danger saved-delete" data-id="${safeText(s.id)}">Delete</button>`:""}</div></div>`).join("");
+ host.querySelectorAll(".saved-delete").forEach(btn=>btn.addEventListener("click",()=>deleteSchedule(btn.dataset.id,btn)));
  host.querySelectorAll(".saved-edit").forEach(btn=>btn.addEventListener("click",()=>{const schedule=schedules.find(s=>s.id===btn.dataset.id);if(schedule){$("savedSchedulesModal").classList.add("hidden");openModal(schedule)}}));
+}
+async function deleteSchedule(id,btn){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ const sch=schedules.find(s=>s.id===id);if(!sch)return;
+ if(!confirm(`Delete the schedule for ${employeeName(sch.employeeId)} (${sch.startDate} to ${sch.endDate})?\n\nThis cannot be undone.`))return;
+ btn.disabled=true;btn.textContent="Deleting…";
+ try{await deleteDoc(doc(db,"schedules",id));await loadData();showToast("Schedule deleted.")}
+ catch(err){console.error(err);btn.disabled=false;btn.textContent="Delete";showToast("Unable to delete schedule. Check Firestore rules.")}
+}
+function renderPresetList(){
+ const host=$("presetList");if(!host)return;
+ const saved=shiftTemplates.filter(p=>p.id);
+ if(!saved.length){host.innerHTML='<span class="saved-empty">No saved shift options yet. The built-in defaults are shown until you add one.</span>';return;}
+ host.innerHTML=saved.map(p=>`<div class="saved-item"><div><strong>${safeText(p.label)}</strong><small>${safeText(formatTime(p.start))} – ${safeText(formatTime(p.end))}</small></div><button type="button" class="btn btn-danger preset-delete" data-id="${safeText(p.id)}">Delete</button></div>`).join("");
+ host.querySelectorAll(".preset-delete").forEach(btn=>btn.addEventListener("click",()=>deletePreset(btn.dataset.id,btn)));
+}
+async function deletePreset(id,btn){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ const p=shiftTemplates.find(x=>x.id===id);if(!p)return;
+ if(!confirm(`Delete shift option "${p.label}"?\n\nExisting schedules keep their times; only the reusable option is removed.`))return;
+ btn.disabled=true;btn.textContent="Deleting…";
+ try{await deleteDoc(doc(db,"shiftTemplates",id));await loadData();renderPresetList();showToast("Shift option deleted.")}
+ catch(err){console.error(err);btn.disabled=false;btn.textContent="Delete";$("presetError").textContent="Unable to delete shift option. Check Firestore rules."}
 }
 function updateCellEditorFields(){const type=$("cellAssignmentType").value;$("cellRegularFields").classList.toggle("hidden",type!=="regular");$("cellCustomFields").classList.toggle("hidden",type!=="custom")}
 function openCellEditor(empId,key){if(!canManage()){showToast("You have view-only access to this schedule.");return}const date=new Date(key+"T00:00:00"),dayName=DAYS[(date.getDay()+6)%7],schedule=findScheduleFor(empId,key),shift=getShiftFor(empId,date);$("cellEmployeeId").value=empId;$("cellDate").value=key;$("cellEditTitle").textContent=employeeName(empId);$("cellEditSubtitle").textContent=date.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});$("cellEditError").textContent="";$("cellAssignmentType").value=!shift?"off":shift.type==="custom"?"custom":"regular";$("cellTimeIn").value=shift?.start||"08:00";$("cellTimeOut").value=shift?.end||"17:00";$("cellCustomName").value=shift?.label||"";$("cellEditForm").dataset.scheduleId=schedule?.id||"";updateCellEditorFields();$("cellEditModal").classList.remove("hidden")}
@@ -189,7 +213,7 @@ function init(){
  $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
  $("openManageEmployeesBtn").addEventListener("click",()=>{$("manageEmployeesError").textContent="";renderEmployeeList();openSimple("manageEmployeesModal")});["closeManageEmployeesModal","doneManageEmployees"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageEmployeesModal")));$("manageEmployeesModal").addEventListener("click",e=>{if(e.target===$("manageEmployeesModal"))closeSimple("manageEmployeesModal")});
  $("closeEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("cancelEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("employeeForm").addEventListener("submit",addEmployee);
- const showPreset=()=>{$("presetForm").reset();$("presetError").textContent="";openSimple("presetModal")};
+ const showPreset=()=>{$("presetForm").reset();$("presetError").textContent="";renderPresetList();openSimple("presetModal")};
  $("openPresetBtn").addEventListener("click",showPreset);$("modalAddPresetBtn").addEventListener("click",showPreset);$("closePresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("cancelPresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("presetForm").addEventListener("submit",addPreset);$("shiftPresetSelect").addEventListener("change",applyPreset);
  $("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginError").textContent="";$("loginBtn").disabled=true;try{await signInWithEmailAndPassword(auth,$("loginEmail").value.trim(),$("loginPassword").value)}catch(err){console.error(err);$("loginError").textContent="Sign-in failed. Check your email, password, and Firebase Authentication settings."}finally{$("loginBtn").disabled=false}});
  $("setupForm").addEventListener("submit",createFirstAdmin);

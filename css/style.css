@@ -13,3 +13,4 @@
 .user-form-note{font-size:10px;line-height:1.5;color:#6b7280;background:#f5f6fb;border-left:3px solid #6040a4;padding:9px 10px;margin:0 0 10px;border-radius:3px}
 
 .btn-danger{background:#fff;border-color:#e3a5a5;color:#a50000}.btn-danger:hover{background:#fdeaea}.btn:disabled{opacity:.6;cursor:not-allowed}
+.saved-actions{display:flex;gap:6px;flex-shrink:0}.preset-list-head{margin-top:18px;padding-top:14px;border-top:1px solid #eee}
