@@ -155,3 +155,10 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
 .cell-menu button:hover,.cell-menu button:focus-visible{background:#f1edfc;outline:none}
 .cell-menu #cellMenuCancel{color:#a50000}.cell-menu #cellMenuCancel:hover{background:#fdeeee}
 .cell-menu .icon{width:16px;height:16px}
+.cell-menu kbd{margin-left:auto;font:600 11px "DM Sans",Arial,sans-serif;color:#7a8195;background:#f3f4f8;border:1px solid #e2e4ec;border-radius:4px;padding:1px 6px}
+.cell-menu button:disabled{color:#a4a9b8;cursor:default;background:none}.cell-menu button:disabled .icon{opacity:.5}
+.cell-menu .menu-sep{height:1px;background:#eceef3;margin:4px 6px}
+.schedule-sheet tbody td.cell-copied{outline:2px dashed #1f5fd6;outline-offset:-4px;animation:copied-pulse 1.2s ease-in-out infinite}
+.schedule-sheet tbody td.cell-copied.cell-selected{outline:3px solid #1f5fd6;outline-offset:-3px}
+@keyframes copied-pulse{50%{outline-color:#1f5fd655}}
+@media (prefers-reduced-motion:reduce){.schedule-sheet tbody td.cell-copied{animation:none}}

@@ -322,24 +322,69 @@ async function saveCellAssignment(e){
 // Write one assignment to many employee/date cells: dates already inside a saved schedule are
 // overridden there; the rest go into one new "Daily assignment" schedule per employee.
 async function applyAssignments(targets,assignment){
- const updates=new Map(),creates=new Map();
- targets.forEach(([empId,key])=>{
+ // Each target is [employeeId, dateKey] or [employeeId, dateKey, ownAssignment].
+ const updates=new Map(),creates=new Map(),valueFor=new Map();
+ targets.forEach(([empId,key,own])=>{
+  const value=own||assignment;valueFor.set(`${empId}|${key}`,value);
   const sch=findScheduleFor(empId,key);
-  if(sch){if(!updates.has(sch.id))updates.set(sch.id,{updatedAt:serverTimestamp()});updates.get(sch.id)["dateAssignments."+key]=assignment;}
+  if(sch){if(!updates.has(sch.id))updates.set(sch.id,{updatedAt:serverTimestamp()});updates.get(sch.id)["dateAssignments."+key]=value;}
   else{if(!creates.has(empId))creates.set(empId,[]);creates.get(empId).push(key);}
  });
  const ops=[];
  updates.forEach((data,id)=>ops.push(b=>b.update(doc(db,"schedules",id),data)));
- creates.forEach((keys,empId)=>{keys.sort();ops.push(b=>b.set(doc(collection(db,"schedules")),{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,assignment])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
+ creates.forEach((keys,empId)=>{keys.sort();ops.push(b=>b.set(doc(collection(db,"schedules")),{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,valueFor.get(`${empId}|${k}`)])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
  for(let i=0;i<ops.length;i+=450){const batch=writeBatch(db);ops.slice(i,i+450).forEach(op=>op(batch));await batch.commit();}
 }
 // ---- Ctrl/Cmd+click multi-selection of schedule cells ----
 const selectedCells=new Set();
 function refreshSelectionUI(){
- document.querySelectorAll("#sheetBody [data-cell-edit]").forEach(c=>c.classList.toggle("cell-selected",selectedCells.has(`${c.dataset.employee}|${c.dataset.date}`)));
+ document.querySelectorAll("#sheetBody [data-cell-edit]").forEach(c=>{const k=`${c.dataset.employee}|${c.dataset.date}`;c.classList.toggle("cell-selected",selectedCells.has(k));c.classList.toggle("cell-copied",!!copiedMarks?.has(k))});
  const n=selectedCells.size;$("selectionBar").classList.toggle("hidden",!n);$("selectionCount").textContent=`${n} cell${n===1?"":"s"} selected`;
 }
 let selectionAnchor=null;
+// ---- Copy / paste of schedule cells (Ctrl+C / Ctrl+V, or the right-click menu) ----
+let cellClipboard=null,copiedMarks=null;
+function gridIndex(){const ids=employees.map(e=>e.id),dates=dateRange().map(dateKey);return{ids,dates,row:id=>ids.indexOf(id),col:d=>dates.indexOf(d)}}
+function assignmentAt(empId,key){const s=getShiftFor(empId,new Date(key+"T00:00:00"));if(!s)return{type:"off"};return s.type==="custom"?{enabled:true,type:"custom",label:s.label||"CUSTOM"}:{enabled:true,type:"regular",start:s.start,end:s.end,breakStart:s.breakStart||"12:00"}}
+function assignmentText(a){return a.type==="off"?"DO":a.type==="custom"?a.label:shiftCode(a)}
+function toPoints(keys){const g=gridIndex();return keys.map(k=>{const[e,d]=k.split("|");return{e,d,r:g.row(e),c:g.col(d)}}).filter(p=>p.r>=0&&p.c>=0)}
+function currentTargetKeys(){if(selectedCells.size)return[...selectedCells];return selectionAnchor?[`${selectionAnchor.emp}|${selectionAnchor.date}`]:[]}
+function copyCells(keys){
+ const pts=toPoints(keys);if(!pts.length){showToast("Select cells to copy first.");return false;}
+ const r0=Math.min(...pts.map(p=>p.r)),c0=Math.min(...pts.map(p=>p.c)),h=Math.max(...pts.map(p=>p.r))-r0+1,w=Math.max(...pts.map(p=>p.c))-c0+1;
+ const cells=pts.map(p=>({dr:p.r-r0,dc:p.c-c0,a:assignmentAt(p.e,p.d)}));
+ cellClipboard={cells};copiedMarks=new Set(pts.map(p=>`${p.e}|${p.d}`));refreshSelectionUI();
+ // Also put the cell text on the system clipboard (tab-separated) so it can be pasted into Excel.
+ const grid=Array.from({length:h},()=>Array(w).fill(""));cells.forEach(c=>{grid[c.dr][c.dc]=assignmentText(c.a)});
+ navigator.clipboard?.writeText(grid.map(r=>r.join("\t")).join("\n")).catch(()=>{});
+ showToast(`Copied ${cells.length} cell${cells.length===1?"":"s"}. Select where to paste and press Ctrl+V.`);return true;
+}
+async function pasteCells(keys){
+ if(!canManage())return;
+ if(!cellClipboard){showToast("Nothing copied yet. Select cells and press Ctrl+C.");return;}
+ const pts=toPoints(keys);if(!pts.length){showToast("Click a cell to paste into first.");return;}
+ const g=gridIndex();let targets,skipped=0;
+ if(cellClipboard.cells.length===1&&pts.length>1){targets=pts.map(p=>[p.e,p.d,cellClipboard.cells[0].a]);}
+ else{
+  const r0=Math.min(...pts.map(p=>p.r)),c0=Math.min(...pts.map(p=>p.c));
+  targets=[];cellClipboard.cells.forEach(c=>{const r=r0+c.dr,cc=c0+c.dc;if(r<g.ids.length&&cc<g.dates.length)targets.push([g.ids[r],g.dates[cc],c.a]);else skipped++;});
+ }
+ if(!targets.length){showToast("The copied cells don't fit there.");return;}
+ try{
+  await applyAssignments(targets);
+  selectedCells.clear();targets.forEach(([e,d])=>selectedCells.add(`${e}|${d}`));
+  await loadData();
+  showToast(`Pasted ${targets.length} cell${targets.length===1?"":"s"}${skipped?` (${skipped} went past the end of the sheet and were skipped)`:""}.`);
+ }catch(err){console.error(err);showToast("Unable to paste. Check Firestore rules.");}
+}
+function clearCopied(){if(!copiedMarks)return false;copiedMarks=null;cellClipboard=null;refreshSelectionUI();return true}
+function shortcutsAllowed(){
+ if(!canManage()||!$("loginScreen").classList.contains("hidden"))return false;
+ if(document.querySelector(".modal-backdrop:not(.hidden)"))return false;
+ const a=document.activeElement;if(a&&a.matches("input,textarea,select,[contenteditable]"))return false;
+ return true;
+}
+
 // Shift+click: select the rectangle of staff rows x dates between the anchor cell and this one.
 function selectRange(cell,add){
  const key=`${cell.dataset.employee}|${cell.dataset.date}`;
@@ -359,6 +404,8 @@ function showCellMenu(e,cell){
  cellMenuTarget=inSel?{multi:true}:{emp:cell.dataset.employee,date:cell.dataset.date};
  $("cellMenuEditLabel").textContent=inSel?`Edit ${selectedCells.size} selected cells`:"Edit this cell";
  $("cellMenuCancelLabel").textContent=selectedCells.size?"Cancel selection":"Cancel";
+ $("cellMenuCopyLabel").textContent=inSel?`Copy ${selectedCells.size} cells`:"Copy";
+ $("cellMenuPaste").disabled=!cellClipboard;$("cellMenuPasteLabel").textContent=cellClipboard?(inSel&&cellClipboard.cells.length===1?`Paste into ${selectedCells.size} cells`:`Paste ${cellClipboard.cells.length} cell${cellClipboard.cells.length===1?"":"s"}`):"Paste";
  const m=$("cellMenu");m.classList.remove("hidden");
  const w=m.offsetWidth,h=m.offsetHeight;
  m.style.left=Math.max(8,Math.min(e.clientX,innerWidth-w-8))+"px";m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-h-8))+"px";
@@ -503,8 +550,17 @@ function init(){
  $("sheetBody").addEventListener("contextmenu",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell||!canManage())return;e.preventDefault();showCellMenu(e,cell)});
  $("cellMenuEdit").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(!t)return;if(t.multi)openMultiCellEditor();else{if(selectedCells.size)clearSelection();selectionAnchor={emp:t.emp,date:t.date};openCellEditor(t.emp,t.date)}});
  $("cellMenuCancel").addEventListener("click",()=>{hideCellMenu();clearSelection()});
+ const menuKeys=t=>t.multi?[...selectedCells]:[`${t.emp}|${t.date}`];
+ $("cellMenuCopy").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(t)copyCells(menuKeys(t))});
+ $("cellMenuPaste").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(!t)return;if(!t.multi){selectedCells.clear();selectionAnchor={emp:t.emp,date:t.date};}pasteCells(menuKeys(t))});
  document.addEventListener("mousedown",e=>{if(!$("cellMenu").classList.contains("hidden")&&!e.target.closest("#cellMenu"))hideCellMenu()});
- window.addEventListener("scroll",hideCellMenu,true);window.addEventListener("resize",hideCellMenu);$("editSelectionBtn").addEventListener("click",openMultiCellEditor);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!$("cellMenu").classList.contains("hidden")){hideCellMenu();return;}if(selectedCells.size&&$("cellEditModal").classList.contains("hidden"))clearSelection()});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+ window.addEventListener("scroll",hideCellMenu,true);window.addEventListener("resize",hideCellMenu);$("editSelectionBtn").addEventListener("click",openMultiCellEditor);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&["c","v"].includes(e.key.toLowerCase())&&shortcutsAllowed()){
+   if(e.key.toLowerCase()==="c"){const keys=currentTargetKeys();if(!keys.length||(!selectedCells.size&&getSelection().toString()))return;e.preventDefault();copyCells(keys);}
+   else{if(!cellClipboard)return;e.preventDefault();hideCellMenu();pasteCells(currentTargetKeys());}
+   return;
+  }
+  if(e.key!=="Escape")return;if(!$("cellMenu").classList.contains("hidden")){hideCellMenu();return;}if(selectedCells.size&&$("cellEditModal").classList.contains("hidden")){clearSelection();return;}if($("cellEditModal").classList.contains("hidden"))clearCopied()});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
