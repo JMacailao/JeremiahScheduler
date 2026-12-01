@@ -80,12 +80,37 @@ async function loadData(){
  $("connectionText").textContent="● Firebase connected";$("connectionText").style.color="#16834e";
  $("userRole").textContent=`${userProfile.role.toUpperCase()}${userProfile.department?" · "+userProfile.department:""} · ${currentUser.email||""}`;
  $("openEmployeeBtn").classList.toggle("hidden",!isAdmin());
+ $("openManageEmployeesBtn").classList.toggle("hidden",!isAdmin());
  $("openUserBtn").classList.toggle("hidden",!isAdmin());
  $("openPresetBtn").classList.toggle("hidden",!isAdmin());
  $("openScheduleBtn").classList.toggle("hidden",!canManage());
  if(userProfile.role==="employee") { $("employeeCount").textContent="Your schedule"; }
 }
 async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{await addDoc(collection(db,"employees"),{name,position,department,active:true,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
+function renderEmployeeList(){
+ const host=$("employeeList");if(!host)return;
+ if(!employees.length){host.innerHTML='<span class="saved-empty">No employees yet.</span>';return;}
+ host.innerHTML=employees.map(emp=>{const count=schedules.filter(s=>s.employeeId===emp.id).length;return `<div class="saved-item"><div><strong>${safeText(emp.name)}</strong><small>${safeText(emp.position||"No position")} · ${safeText(emp.department||"No department")}</small><small>${count} saved schedule${count===1?"":"s"}</small></div><button class="btn btn-danger employee-delete" data-id="${safeText(emp.id)}">Delete</button></div>`}).join("");
+ host.querySelectorAll(".employee-delete").forEach(btn=>btn.addEventListener("click",()=>deleteEmployee(btn.dataset.id,btn)));
+}
+async function deleteEmployee(empId,btn){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ const emp=employees.find(x=>x.id===empId);if(!emp)return;
+ const scheduleCount=schedules.filter(s=>s.employeeId===empId).length;
+ if(!confirm(`Delete ${emp.name}?\n\nThis permanently removes the employee record, ${scheduleCount} saved schedule${scheduleCount===1?"":"s"}, and any employee login profile linked to them. This cannot be undone.`))return;
+ $("manageEmployeesError").textContent="";btn.disabled=true;btn.textContent="Deleting…";
+ try{
+  // Look up schedules and linked user profiles from Firestore, not the local cache, so nothing is left orphaned.
+  const [scheduleSnap,userSnap]=await Promise.all([getDocs(query(collection(db,"schedules"),where("employeeId","==",empId))),getDocs(query(collection(db,"users"),where("employeeId","==",empId)))]);
+  const refs=[...scheduleSnap.docs.map(d=>d.ref),...userSnap.docs.filter(d=>d.id!==currentUser?.uid).map(d=>d.ref)];
+  // Firestore batches allow 500 writes; delete dependents first and the employee record last.
+  for(let i=0;i<refs.length;i+=450){const batch=writeBatch(db);refs.slice(i,i+450).forEach(r=>batch.delete(r));await batch.commit();}
+  await deleteDoc(doc(db,"employees",empId));
+  await loadData();renderEmployeeList();
+  const linked=userSnap.size;
+  showToast(`${emp.name} deleted${linked?` (${linked} linked login profile${linked===1?"":"s"} removed)`:""}.`);
+ }catch(err){console.error(err);$("manageEmployeesError").textContent="Unable to delete employee. Check Firestore rules.";btn.disabled=false;btn.textContent="Delete";}
+}
 function populateUserEmployeeOptions(){const linked=employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");$("linkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+linked;}
 function toggleEmployeeLink(){const employeeRole=$("newUserRole").value==="employee";$("linkEmployeeField").classList.toggle("hidden",!employeeRole);$("linkEmployeeSelect").required=employeeRole;}
 async function addDepartmentUser(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}const name=$("newUserName").value.trim(),email=$("newUserEmail").value.trim(),password=$("newUserPassword").value,department=$("newUserDepartment").value.trim(),role=$("newUserRole").value,employeeId=$("linkEmployeeSelect").value;$("userError").textContent="";if(!name||!email||!department){$("userError").textContent="Complete all required fields.";return;}if(password.length<8){$("userError").textContent="Password must contain at least 8 characters.";return;}if(role==="employee"&&!employeeId){$("userError").textContent="Select the employee record to link.";return;}if(role==="employee"&&employees.find(x=>x.id===employeeId)?.department!==department){$("userError").textContent="The linked employee must belong to the selected department.";return;}const btn=$("createUserBtn");btn.disabled=true;btn.textContent="Creating account…";let secondaryApp,secondaryAuth;try{const {initializeApp,getApps}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");const {getAuth,createUserWithEmailAndPassword,signOut}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");secondaryApp=getApps().find(a=>a.name==="UserAccountCreation")||initializeApp(firebaseConfig,"UserAccountCreation");secondaryAuth=getAuth(secondaryApp);const credential=await createUserWithEmailAndPassword(secondaryAuth,email,password);const profile={name,email,department,role,createdAt:serverTimestamp()};if(role==="employee")profile.employeeId=employeeId;await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js").then(({setDoc})=>setDoc(doc(db,"users",credential.user.uid),profile));await signOut(secondaryAuth);$("userForm").reset();toggleEmployeeLink();closeSimple("userModal");showToast("User account created and department assigned.");}catch(err){console.error(err);$("userError").textContent=err?.code==="auth/email-already-in-use"?"This email already has a Firebase Authentication account.":(err?.message||"Unable to create user. Check Firebase Authentication and Firestore rules.");}finally{btn.disabled=false;btn.textContent="Create user account";}}
@@ -162,6 +187,7 @@ function init(){
  $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";openSimple("employeeModal")});
  $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();toggleEmployeeLink();$("newUserDepartment").value=userProfile?.department||"";openSimple("userModal")});
  $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
+ $("openManageEmployeesBtn").addEventListener("click",()=>{$("manageEmployeesError").textContent="";renderEmployeeList();openSimple("manageEmployeesModal")});["closeManageEmployeesModal","doneManageEmployees"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageEmployeesModal")));$("manageEmployeesModal").addEventListener("click",e=>{if(e.target===$("manageEmployeesModal"))closeSimple("manageEmployeesModal")});
  $("closeEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("cancelEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("employeeForm").addEventListener("submit",addEmployee);
  const showPreset=()=>{$("presetForm").reset();$("presetError").textContent="";openSimple("presetModal")};
  $("openPresetBtn").addEventListener("click",showPreset);$("modalAddPresetBtn").addEventListener("click",showPreset);$("closePresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("cancelPresetModal").addEventListener("click",()=>closeSimple("presetModal"));$("presetForm").addEventListener("submit",addPreset);$("shiftPresetSelect").addEventListener("change",applyPreset);

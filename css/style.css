@@ -11,3 +11,5 @@
 /* Click-to-edit daily assignment cells */
 .editable-cell{cursor:pointer;transition:outline-color .12s,filter .12s}.editable-cell:hover{outline:2px solid #173d83;outline-offset:-2px;filter:brightness(.97)}.cell-hint{font-size:10px;color:#777;margin:-5px 0 10px}
 .user-form-note{font-size:10px;line-height:1.5;color:#6b7280;background:#f5f6fb;border-left:3px solid #6040a4;padding:9px 10px;margin:0 0 10px;border-radius:3px}
+
+.btn-danger{background:#fff;border-color:#e3a5a5;color:#a50000}.btn-danger:hover{background:#fdeaea}.btn:disabled{opacity:.6;cursor:not-allowed}

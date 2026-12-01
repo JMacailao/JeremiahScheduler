@@ -34,9 +34,10 @@ The Firestore rules permit this first-admin claim only once. The setup marker ca
 After signing in as the administrator:
 
 1. Select **Add employee** and enter the employee name, position, and department. Department names should be consistent (for example, use `IT Department` for every IT employee).
-2. Select **Add user** to create a login account for a staff member.
-3. Enter the user's name, email, temporary password (at least 8 characters), and department.
-4. Choose an access role:
+2. Select **Manage employees** to view or delete employees. Deleting an employee permanently removes the employee record, all of that employee's saved schedules, and any `users` profile linked to them by `employeeId`. The linked Firebase Authentication account is not deleted (that requires the Firebase Console or Admin SDK); without a profile it can no longer sign in to the scheduler.
+3. Select **Add user** to create a login account for a staff member.
+4. Enter the user's name, email, temporary password (at least 8 characters), and department.
+5. Choose an access role:
    - **Department scheduler**: can create and edit schedules only for employees in the assigned department.
    - **Employee**: view-only access to the linked employee's own schedule. Select the matching employee record when creating the account.
 
