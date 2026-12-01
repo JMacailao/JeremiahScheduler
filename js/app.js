@@ -40,8 +40,24 @@ function renderSheet(){
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
  else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${canManage()?" has-move":""}"${canManage()?' title="Drag to reorder"':""}>${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ fitStaffColumn();
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
  renderLegend();
+}
+// Size the STAFF column to the longest name (within limits); longer names wrap instead of spilling into the date cells.
+let measureCtx;
+function fitStaffColumn(){
+ const head=document.querySelector("#sheetHead th.staff-head");if(!head)return;
+ const cells=[...document.querySelectorAll("#sheetBody td.staff-name")];
+ let width=115;
+ if(cells.length){
+  measureCtx??=document.createElement("canvas").getContext("2d");
+  const cs=getComputedStyle(cells[0]);measureCtx.font=`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const padding=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0)+10;
+  const longest=Math.max(...employees.map(e=>measureCtx.measureText((e.name||"").toUpperCase()).width));
+  width=Math.min(240,Math.max(115,Math.ceil(longest+padding)));
+ }
+ head.style.width=width+"px";
 }
 function renderLegend(){const seen=new Map();shiftTemplates.forEach(p=>{const key=`${p.start}|${p.end}`;if(!seen.has(key))seen.set(key,p)});$("legendItems").innerHTML=[...seen.values()].map(p=>{const cls=colorClass(p);return `<div class="legend-item"><span class="legend-swatch ${cls}"></span><span>${safeText(p.label)} (${shortTime(p.start)}-${shortTime(p.end)})</span></div>`}).join("")+`<div class="legend-item"><span class="legend-swatch shift-purple"></span><span>Custom assignment (e.g. YAKAP)</span></div>`}
 function populateEmployees(){$("employeeSelect").innerHTML='<option value="">Select employee</option>'+employees.map(e=>`<option value="${safeText(e.id)}">${safeText(e.name)}${e.position?" — "+safeText(e.position):""}</option>`).join("")}
@@ -357,7 +373,7 @@ function init(){
  $("setupForm").addEventListener("submit",createFirstAdmin);
  $("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
-init();initRowDrag();
+init();initRowDrag();document.fonts?.ready.then(fitStaffColumn);
 try{
  if(firebaseConfig.apiKey==="YOUR_API_KEY"||firebaseConfig.projectId==="YOUR_PROJECT_ID") throw new Error("Add your Firebase configuration in js/firebase-config.js.");
  const app=initializeApp(firebaseConfig);db=getFirestore(app);auth=getAuth(app);
