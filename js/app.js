@@ -39,7 +39,7 @@ function renderSheet(){
  const headerDates=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="date-head ${weekend?"weekend":""}">${d.getDate()}</th>`}).join("");
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
- else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=isAdmin()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${isAdmin()?" has-move":""}"${isAdmin()?' title="Drag to reorder"':""}>${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${canManage()?" has-move":""}"${canManage()?' title="Drag to reorder"':""}>${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
  renderLegend();
 }
@@ -93,15 +93,19 @@ async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Admin
 let movingRow=false;
 async function moveEmployee(empId,dir){const i=employees.findIndex(e=>e.id===empId);await reorderEmployee(i,i+dir)}
 async function reorderEmployee(from,to){
- if(!isAdmin()||movingRow)return;
+ if(!canManage()||movingRow)return;
  if(from<0||to<0||from>=employees.length||to>=employees.length||from===to)return;
  const previous=employees.map(e=>({id:e.id,order:e.order}));
+ // Reuse the order numbers these rows already hold, so reordering one department
+ // never shifts employees of other departments. Fall back to a fresh run of numbers
+ // when some rows have no order yet or share one.
+ const current=employees.map(e=>e.order),finite=current.filter(Number.isFinite);
+ const slots=finite.length===current.length&&new Set(finite).size===finite.length?[...finite].sort((x,y)=>x-y):current.map((_,i)=>(finite.length?Math.min(...finite):0)+i);
  const [moved]=employees.splice(from,1);employees.splice(to,0,moved);
- // Renumber every row so the saved order is always complete and gap-free.
- const changed=[];employees.forEach((e,idx)=>{if(e.order!==idx){e.order=idx;changed.push(e)}});
+ const changed=[];employees.forEach((e,idx)=>{if(e.order!==slots[idx]){e.order=slots[idx];changed.push(e)}});
  renderSheet();populateEmployees();movingRow=true;
  try{const batch=writeBatch(db);changed.forEach(e=>batch.update(doc(db,"employees",e.id),{order:e.order}));await batch.commit();}
- catch(err){console.error(err);previous.forEach(p=>{const e=employees.find(x=>x.id===p.id);if(e)e.order=p.order});employees.sort(compareEmployees);renderSheet();populateEmployees();showToast("Unable to save the new order. Check Firestore rules.");}
+ catch(err){console.error(err);previous.forEach(p=>{const e=employees.find(x=>x.id===p.id);if(e)e.order=p.order});employees.sort(compareEmployees);renderSheet();populateEmployees();showToast(isAdmin()?"Unable to save the new order. Check Firestore rules.":"Unable to save the new order. Ask the administrator to publish the latest Firestore rules.");}
  finally{movingRow=false;}
 }
 // Drag a staff name to reorder rows. Pointer events work for mouse, pen and touch.
@@ -111,7 +115,7 @@ function initRowDrag(){
  const body=$("sheetBody");
  body.addEventListener("pointerdown",e=>{
   const cell=e.target.closest("td.staff-name.has-move");
-  if(!cell||e.target.closest(".row-move-btn")||e.button!==0||movingRow||!isAdmin())return;
+  if(!cell||e.target.closest(".row-move-btn")||e.button!==0||movingRow||!canManage())return;
   const row=cell.parentElement;rowDrag={from:[...body.rows].indexOf(row),row,cell,startY:e.clientY,active:false,insert:null,pointerId:e.pointerId};
   cell.setPointerCapture(e.pointerId);
  });

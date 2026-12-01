@@ -41,7 +41,13 @@ service cloud.firestore {
         || (isScheduler() && resource.data.department == profile().department)
         || (isEmployee() && profile().employeeId == employeeId);
       allow list: if isAdmin() || (isScheduler() && resource.data.department == profile().department);
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      // Schedulers may only change the row order of employees in their own department.
+      allow update: if isAdmin()
+        || (isScheduler()
+          && resource.data.department == profile().department
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['order'])
+          && request.resource.data.order is number);
     }
 
     match /schedules/{scheduleId} {
