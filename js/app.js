@@ -339,7 +339,32 @@ function refreshSelectionUI(){
  document.querySelectorAll("#sheetBody [data-cell-edit]").forEach(c=>c.classList.toggle("cell-selected",selectedCells.has(`${c.dataset.employee}|${c.dataset.date}`)));
  const n=selectedCells.size;$("selectionBar").classList.toggle("hidden",!n);$("selectionCount").textContent=`${n} cell${n===1?"":"s"} selected`;
 }
-function toggleCellSelection(cell){const k=`${cell.dataset.employee}|${cell.dataset.date}`;selectedCells.has(k)?selectedCells.delete(k):selectedCells.add(k);refreshSelectionUI()}
+let selectionAnchor=null;
+// Shift+click: select the rectangle of staff rows x dates between the anchor cell and this one.
+function selectRange(cell,add){
+ const key=`${cell.dataset.employee}|${cell.dataset.date}`;
+ if(!selectionAnchor){toggleCellSelection(cell);return;}
+ const ids=employees.map(e=>e.id),dates=dateRange().map(dateKey);
+ const r1=ids.indexOf(selectionAnchor.emp),r2=ids.indexOf(cell.dataset.employee),c1=dates.indexOf(selectionAnchor.date),c2=dates.indexOf(cell.dataset.date);
+ if(r1<0||c1<0){selectionAnchor=null;toggleCellSelection(cell);return;}
+ if(!add)selectedCells.clear();
+ for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++)selectedCells.add(`${ids[r]}|${dates[c]}`);
+ refreshSelectionUI();
+}
+// Right-click menu on schedule cells
+let cellMenuTarget=null;
+function hideCellMenu(){$("cellMenu").classList.add("hidden");cellMenuTarget=null}
+function showCellMenu(e,cell){
+ const key=`${cell.dataset.employee}|${cell.dataset.date}`,inSel=selectedCells.has(key)&&selectedCells.size>1;
+ cellMenuTarget=inSel?{multi:true}:{emp:cell.dataset.employee,date:cell.dataset.date};
+ $("cellMenuEditLabel").textContent=inSel?`Edit ${selectedCells.size} selected cells`:"Edit this cell";
+ $("cellMenuCancelLabel").textContent=selectedCells.size?"Cancel selection":"Cancel";
+ const m=$("cellMenu");m.classList.remove("hidden");
+ const w=m.offsetWidth,h=m.offsetHeight;
+ m.style.left=Math.max(8,Math.min(e.clientX,innerWidth-w-8))+"px";m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-h-8))+"px";
+ $("cellMenuEdit").focus();
+}
+function toggleCellSelection(cell){const k=`${cell.dataset.employee}|${cell.dataset.date}`;selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};selectedCells.has(k)?selectedCells.delete(k):selectedCells.add(k);refreshSelectionUI()}
 function clearSelection(){selectedCells.clear();refreshSelectionUI()}
 function openMultiCellEditor(){
  if(!canManage()||!selectedCells.size)return;
@@ -472,7 +497,14 @@ async function createFirstAdmin(e){
 function init(){
  const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
  $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
- $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b){if(!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move));return;}const cell=e.target.closest("td.staff-name");if(!cell||Date.now()-suppressNameClick<400||!isAdmin())return;const id=cell.dataset.employeeId;if(id)openEditEmployee(id)});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell)return;if((e.ctrlKey||e.metaKey)&&canManage()){e.preventDefault();toggleCellSelection(cell);return;}if(selectedCells.size)clearSelection();openCellEditor(cell.dataset.employee,cell.dataset.date)});$("editSelectionBtn").addEventListener("click",openMultiCellEditor);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{if(e.key==="Escape"&&selectedCells.size&&$("cellEditModal").classList.contains("hidden"))clearSelection()});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+ $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b){if(!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move));return;}const cell=e.target.closest("td.staff-name");if(!cell||Date.now()-suppressNameClick<400||!isAdmin())return;const id=cell.dataset.employeeId;if(id)openEditEmployee(id)});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell)return;if(e.shiftKey&&canManage()){e.preventDefault();selectRange(cell,e.ctrlKey||e.metaKey);return;}if((e.ctrlKey||e.metaKey)&&canManage()){e.preventDefault();toggleCellSelection(cell);return;}if(selectedCells.size)clearSelection();selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};openCellEditor(cell.dataset.employee,cell.dataset.date)});
+ // Stop Shift+click from highlighting page text.
+ $("sheetBody").addEventListener("mousedown",e=>{if(e.shiftKey&&e.target.closest("[data-cell-edit]"))e.preventDefault()});
+ $("sheetBody").addEventListener("contextmenu",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell||!canManage())return;e.preventDefault();showCellMenu(e,cell)});
+ $("cellMenuEdit").addEventListener("click",()=>{const t=cellMenuTarget;hideCellMenu();if(!t)return;if(t.multi)openMultiCellEditor();else{if(selectedCells.size)clearSelection();selectionAnchor={emp:t.emp,date:t.date};openCellEditor(t.emp,t.date)}});
+ $("cellMenuCancel").addEventListener("click",()=>{hideCellMenu();clearSelection()});
+ document.addEventListener("mousedown",e=>{if(!$("cellMenu").classList.contains("hidden")&&!e.target.closest("#cellMenu"))hideCellMenu()});
+ window.addEventListener("scroll",hideCellMenu,true);window.addEventListener("resize",hideCellMenu);$("editSelectionBtn").addEventListener("click",openMultiCellEditor);$("clearSelectionBtn").addEventListener("click",clearSelection);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!$("cellMenu").classList.contains("hidden")){hideCellMenu();return;}if(selectedCells.size&&$("cellEditModal").classList.contains("hidden"))clearSelection()});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);document.querySelectorAll('input[name="cellShiftPreset"]').forEach(r=>r.addEventListener("change",applyCellShiftRadio));["cellTimeIn","cellTimeOut"].forEach(id=>$(id).addEventListener("input",syncCellShiftRadio));$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);

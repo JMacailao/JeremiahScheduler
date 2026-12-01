@@ -150,3 +150,8 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
 .selection-bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;background:#1b2140;color:#fff;padding:10px 12px 10px 18px;border-radius:14px;box-shadow:0 12px 32px #0b123055;z-index:9;font-size:14px;font-weight:700;max-width:calc(100% - 24px)}
 .selection-bar small{flex-basis:100%;text-align:center;font-size:11px;font-weight:500;color:#c5cbe0;margin-top:-4px}
 .selection-bar .btn-light{background:transparent;color:#fff;border-color:#ffffff55}.selection-bar .btn-light:hover{background:#ffffff14}
+.cell-menu{position:fixed;z-index:30;min-width:200px;background:#fff;border:1px solid #dfe2ea;border-radius:10px;box-shadow:0 12px 30px #0b123033;padding:6px;display:flex;flex-direction:column}
+.cell-menu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:9px 12px;border-radius:7px;font:600 13.5px "DM Sans",Arial,sans-serif;color:#1c2333;cursor:pointer;text-align:left}
+.cell-menu button:hover,.cell-menu button:focus-visible{background:#f1edfc;outline:none}
+.cell-menu #cellMenuCancel{color:#a50000}.cell-menu #cellMenuCancel:hover{background:#fdeeee}
+.cell-menu .icon{width:16px;height:16px}
