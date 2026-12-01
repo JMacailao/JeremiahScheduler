@@ -35,11 +35,11 @@ function renderSheet(){
  const startLabel=periodStart.toLocaleDateString("en-US",{month:"short",day:"numeric"}).toUpperCase();
  const endLabel=periodEnd.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}).toUpperCase();
  $("periodTitle").textContent=`${startLabel} – ${endLabel}`;
- const headerDays=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="${weekend?"weekend":""}">${d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase()}</th>`}).join("");
- const headerDates=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="date-head ${weekend?"weekend":""}">${d.getDate()}</th>`}).join("");
- $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
+ const isWeekend=d=>d.getDay()===0||d.getDay()===6;
+ const headerCells=dates.map(d=>`<th class="day-head${isWeekend(d)?" weekend":""}"><span class="dow">${d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase()}</span><span class="dom">${d.getDate()}</span></th>`).join("");
+ $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerCells}<th class="count-head">DO</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
- else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${canManage()?" has-move":""}"${canManage()?' title="Drag to reorder"':""}>${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${canManage()?" has-move":""}"${canManage()?' title="Drag to reorder"':""}><div class="staff-inner"><span class="staff-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span class="staff-label">${safeText(emp.name)}</span>${move}</div></td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  fitStaffColumn();
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
  renderLegend();
@@ -49,13 +49,13 @@ let measureCtx;
 function fitStaffColumn(){
  const head=document.querySelector("#sheetHead th.staff-head");if(!head)return;
  const cells=[...document.querySelectorAll("#sheetBody td.staff-name")];
- let width=115;
+ let width=170;
  if(cells.length){
   measureCtx??=document.createElement("canvas").getContext("2d");
   const cs=getComputedStyle(cells[0]);measureCtx.font=`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  const padding=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0)+10;
+  const padding=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0)+(canManage()?66:44);
   const longest=Math.max(...employees.map(e=>measureCtx.measureText((e.name||"").toUpperCase()).width));
-  width=Math.min(240,Math.max(115,Math.ceil(longest+padding)));
+  width=Math.min(280,Math.max(170,Math.ceil(longest+padding)));
  }
  head.style.width=width+"px";
 }
@@ -95,7 +95,7 @@ async function loadData(){
    shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
  }
  populateEmployees();populatePresets();renderSheet();renderSavedSchedules();
- $("connectionText").textContent="● Firebase connected";$("connectionText").style.color="#16834e";
+ $("connectionText").textContent="Firebase connected";$("connectionText").classList.add("online");
  $("userRole").textContent=`${userProfile.role.toUpperCase()}${userProfile.department?" · "+userProfile.department:""} · ${currentUser.email||""}`;
  $("openEmployeeBtn").classList.toggle("hidden",!isAdmin());
  $("openManageEmployeesBtn").classList.toggle("hidden",!isAdmin());
@@ -292,7 +292,7 @@ function loadExcelJs(){
 }
 async function exportExcel(){
  if(!currentUser){showToast("Sign in to export.");return;}
- const btn=$("exportExcelBtn");btn.disabled=true;btn.textContent="Preparing…";
+ const btn=$("exportExcelBtn");btn.disabled=true;btn.querySelector(".btn-label").textContent="Preparing…";
  try{
   const ExcelJS=await loadExcelJs();
   const dates=dateRange(),lastCol=dates.length+2;
@@ -342,7 +342,7 @@ async function exportExcel(){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`Schedule_${dateKey(periodStart)}_to_${dateKey(periodEnd)}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   showToast("Excel file downloaded.");
  }catch(err){console.error(err);showToast(err?.message||"Unable to export to Excel.");}
- finally{btn.disabled=false;btn.textContent="Export to Excel";}
+ finally{btn.disabled=false;btn.querySelector(".btn-label").textContent="Export to Excel";}
 }
 function applyPeriod(){const a=$("periodStart").value,b=$("periodEnd").value;if(!a||!b||b<a){showToast("Please select a valid date range.");return}const start=new Date(`${a}T00:00:00`),end=new Date(`${b}T00:00:00`);const days=Math.round((end-start)/86400000)+1;if(days>31){showToast("Choose a date range of 31 days or fewer for printing.");return}periodStart=start;periodEnd=end;renderSheet()}
 async function showCorrectEntryScreen(){
@@ -418,7 +418,7 @@ try{
  onAuthStateChanged(auth,async user=>{
    if(isBootstrapping) return;
    currentUser=user;userProfile=null;
-   if(!user){$("userRole").textContent="";$("connectionText").textContent="Sign in required";employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
+   if(!user){$("userRole").textContent="";$("connectionText").textContent="Sign in required";$("connectionText").classList.remove("online");employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
    try{
      const profileSnap=await getDoc(doc(db,"users",user.uid));
      if(!profileSnap.exists()) { await signOut(auth);await showCorrectEntryScreen();$("loginError").textContent="This account has no assigned role. Ask the administrator to create your user profile.";return; }

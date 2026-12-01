@@ -18,3 +18,129 @@
 .schedule-sheet tbody td.staff-name.has-move{cursor:grab;user-select:none;touch-action:none}body.row-dragging,body.row-dragging *{cursor:grabbing!important;user-select:none}#sheetBody tr.dragging td{opacity:.45}#sheetBody tr.drop-before td{box-shadow:inset 0 3px 0 #6040a4}#sheetBody tr.drop-after td{box-shadow:inset 0 -3px 0 #6040a4}
 .schedule-sheet tbody td.staff-name{white-space:normal;overflow-wrap:anywhere;line-height:1.2;width:auto}
 .saved-item>.saved-actions{flex-direction:row;align-items:center}
+
+/* ================= Redesign: cards, toolbar and schedule table ================= */
+:root{--brand-navy:#123b8f;--brand-blue:#1f5fd6;--brand-purple:#5b35b5;--brand-purple-2:#6a44c9;--lavender:#e7dcfb;--lavender-2:#efe8fd;--weekend:#b00a0a;--card-border:#e2e5ee;--grid:#b8bccb;--muted:#5d6475}
+body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,transparent 70%) no-repeat,radial-gradient(900px 240px at 100% -40px,#e6e2f6 0,transparent 70%) no-repeat}
+.page{background:transparent;box-shadow:none;max-width:1880px;padding:22px 24px 30px;margin:0 auto;min-height:100vh}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.icon-green{color:#1d7a45}
+
+/* Header */
+.report-header{align-items:center;min-height:0;margin-bottom:20px}
+.hospital-brand{gap:16px}
+.logo-mark{width:66px;height:66px;border:5px solid #e0262f;border-radius:14px;background:#fff;color:var(--brand-navy);transform:rotate(-10deg);box-shadow:0 4px 10px #e0262f22;font-size:0}
+.logo-mark svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:4.2;stroke-linecap:round}
+.hospital-brand strong{font-size:42px;line-height:40px;letter-spacing:-1.6px;color:var(--brand-navy)}
+.hospital-brand span{font-size:19px;line-height:22px;color:var(--brand-blue);font-weight:600}
+.hospital-brand small{font-size:11px;line-height:15px;color:#4e5668;font-weight:500}
+.report-title{display:flex;align-items:center;gap:18px;min-width:0}
+.report-title .title-icon,.report-title .title-text{background:none;padding:0;margin:0;text-shadow:none;white-space:normal;color:inherit;font-size:inherit;line-height:normal}
+.report-title .title-text{display:flex;flex-direction:column;align-items:center;gap:6px}
+.title-icon{color:var(--brand-blue)}.title-icon .icon{width:58px;height:58px;stroke-width:1.9}
+.report-title h1{font-size:33px;line-height:36px;font-weight:800;letter-spacing:-.6px;color:var(--brand-navy)}
+#periodTitle{background:linear-gradient(180deg,#ffe14a,#ffcf1a);color:var(--brand-navy);text-shadow:none;font-size:27px;line-height:32px;font-weight:800;padding:5px 26px;border-radius:9px;box-shadow:0 3px 8px #d4a40033;white-space:nowrap;margin:0;align-self:stretch;text-align:center}
+
+/* Toolbar card */
+.actions{display:block;background:#fff;border:1px solid var(--card-border);border-radius:16px;box-shadow:0 6px 22px #1b2a5512;padding:16px 22px;margin:0 0 20px}
+.toolbar-row{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.toolbar-buttons{border-top:1px solid #e8eaf1;margin-top:16px;padding-top:16px}
+.toolbar-divider{width:1px;align-self:stretch;min-height:36px;background:#dfe2ea}
+.period-controls,.action-group,.session-info{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.session-info{margin-left:auto}
+.date-field{display:flex!important;flex-direction:row!important;align-items:center;gap:10px}
+.date-icon{width:40px;height:40px;border:1px solid #dfe2ea;border-radius:9px;display:grid;place-items:center;color:var(--brand-navy);background:#fafbfe}
+.date-icon .icon{width:21px;height:21px}
+.date-input{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:700;color:#1c2333}
+.period-controls .date-input input{border:1px solid #cfd4df;border-radius:6px;padding:7px 10px;font:500 14px "DM Sans",Arial,sans-serif;color:#1c2333;background:#fff;min-width:150px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;padding:10px 16px;font:600 13.5px "DM Sans",Arial,sans-serif;border:1px solid #cfd4df;background:#fff;color:#1c2333;transition:background .15s,box-shadow .15s,filter .15s}
+.btn-light:hover{background:#f4f6fb;filter:none}
+.btn-primary{background:linear-gradient(180deg,var(--brand-purple-2),var(--brand-purple));border-color:var(--brand-purple);color:#fff;box-shadow:0 3px 8px #5b35b533}
+.btn-blue{background:linear-gradient(180deg,#2a6be0,#1a52c2);border-color:#1a52c2;color:#fff;box-shadow:0 3px 8px #1f5fd633}
+.btn-primary,.btn-blue{font-weight:700}
+.btn-primary:hover,.btn-blue:hover{filter:brightness(1.06)}
+.actions .btn{min-height:44px;font-size:14px}
+.action-group .btn-primary,.action-group .btn-blue,.action-group #exportExcelBtn{padding:10px 26px}
+.connection{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#6b7280;margin:0}
+.connection.online{color:#16834e}
+.connection.online::before{content:"";width:10px;height:10px;border-radius:50%;background:#1aa35a;box-shadow:0 0 0 3px #1aa35a22}
+.user-role{font-size:14px;font-weight:600;color:var(--brand-navy);background:#e6eeff;padding:11px 16px;border-radius:9px}
+.user-role:empty{display:none}
+
+/* Schedule card and table */
+.sheet-card{background:#fff;border:1px solid var(--card-border);border-radius:16px;box-shadow:0 6px 22px #1b2a5512;padding:18px}
+.sheet-wrap{overflow-x:auto;border:1px solid var(--grid);border-radius:12px}
+.schedule-sheet{border-collapse:separate;border-spacing:0;min-width:900px}
+.schedule-sheet th,.schedule-sheet td{border:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
+.schedule-sheet tr>:last-child{border-right:0}
+.schedule-sheet tbody tr:last-child td{border-bottom:0}
+.schedule-sheet thead th{height:64px;background:var(--brand-purple);color:#fff;padding:6px 4px;border-bottom:2px solid #fff}
+.schedule-sheet thead th.weekend{background:var(--weekend)}
+.schedule-sheet thead th.staff-head{font-size:21px;letter-spacing:.3px;font-weight:800}
+.schedule-sheet thead th.count-head{width:70px;background:#dcdce2;color:var(--weekend);font-size:22px;font-weight:800}
+.day-head .dow,.day-head .dom{display:block;line-height:1.1}
+.day-head .dow{font-size:16px;font-weight:700;letter-spacing:.2px}
+.day-head .dom{font-size:22px;font-weight:800;margin-top:2px}
+.schedule-sheet tbody td{height:46px;font-size:13px}
+.schedule-sheet tbody td.staff-name{background:linear-gradient(90deg,var(--lavender),var(--lavender-2));text-align:left;padding:0 12px;font-size:16px;font-weight:700;color:#141a2e;white-space:normal;line-height:1.2}
+.schedule-sheet tbody td.staff-name.has-move{padding-left:12px}
+.staff-inner{display:flex;align-items:center;gap:12px;min-height:44px}
+.staff-icon{color:#30364a;display:grid;place-items:center}.staff-icon .icon{width:21px;height:21px}
+.staff-label{flex:1;overflow-wrap:anywhere}
+.schedule-sheet tbody td.off-cell{background:#fff200;color:#e00000;font-size:19px;font-weight:800}
+.schedule-sheet tbody td.shift-cell{font-size:14px;font-weight:700;color:#1c2333}
+.schedule-sheet tbody td.count-cell{background:#fff;font-size:20px;font-weight:800;color:var(--weekend)}
+.editable-cell:hover{outline:2px solid var(--brand-blue);outline-offset:-2px}
+
+/* Reorder arrows: shown on hover/focus, always on touch screens */
+.row-move{position:static;transform:none;display:flex;flex-direction:column;gap:2px;opacity:0;transition:opacity .15s}
+.schedule-sheet tbody tr:hover .row-move,.row-move:focus-within{opacity:1}
+@media (hover:none){.row-move{opacity:1}}
+.row-move-btn{width:20px;height:17px;font-size:9px;border-color:#b9a8de;border-radius:4px}
+
+/* Legend and meta row */
+.sheet-bottom{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+.legend-area{margin:0;background:#f3f5fa;border:1px solid #e6e9f1;border-radius:12px;padding:12px 18px;align-items:center;gap:14px}
+.legend-heading{font-size:17px;color:var(--brand-navy);padding:0}
+.legend-items{gap:10px 26px}
+.legend-item{font-size:15px;font-weight:500;min-width:0;gap:10px;color:#1c2333}
+.legend-swatch{width:50px;height:20px;border-radius:4px;border:1px solid #c9c9d3}
+.sheet-meta{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.meta-count{display:inline-flex;align-items:center;gap:8px;color:var(--brand-navy);font-size:15px;font-weight:600}
+.meta-pill{display:inline-flex;align-items:center;gap:10px;background:#f3f5fa;border:1px solid #e6e9f1;border-radius:12px;padding:12px 18px;font-size:15px;font-weight:600;color:#1c2333}
+.meta-pill .icon,.meta-count .icon{width:20px;height:20px}
+
+@media(max-width:900px){
+ .page{padding:14px 12px}
+ .report-header{flex-wrap:wrap}
+ .hospital-brand strong{font-size:30px;line-height:30px}.hospital-brand span{font-size:15px}
+ .logo-mark{width:50px;height:50px;border-width:4px}.logo-mark svg{width:26px;height:26px}
+ .report-title{width:100%;justify-content:flex-start}.title-icon .icon{width:40px;height:40px}
+ .report-title h1{font-size:22px;line-height:26px}#periodTitle{font-size:18px;line-height:24px;padding:4px 16px}
+ .actions{padding:14px}.toolbar-divider{display:none}.session-info{margin-left:0}
+ .action-group .btn-primary,.action-group .btn-blue,.action-group #exportExcelBtn{padding:10px 16px}
+}
+
+@media print{
+ body{background:#fff}
+ .page{padding:0}
+ .report-header{margin-bottom:10px}
+ .logo-mark{width:48px;height:48px;border-width:4px;box-shadow:none}.logo-mark svg{width:24px;height:24px}
+ .hospital-brand strong{font-size:28px;line-height:28px}.hospital-brand span{font-size:13px;line-height:16px}.hospital-brand small{font-size:8px}
+ .title-icon .icon{width:38px;height:38px}
+ .report-title h1{font-size:22px;line-height:26px}
+ #periodTitle{font-size:18px;line-height:22px;padding:3px 16px;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .sheet-card{border:0;box-shadow:none;padding:0;border-radius:0}
+ .sheet-wrap{overflow:visible;border-radius:8px}
+ .schedule-sheet thead th{height:40px;border-bottom-width:1px}
+ .schedule-sheet thead th.staff-head{font-size:13px}.schedule-sheet thead th.count-head{font-size:14px;width:44px}
+ .day-head .dow{font-size:9px}.day-head .dom{font-size:13px}
+ .schedule-sheet tbody td{height:30px;font-size:9px}
+ .schedule-sheet tbody td.staff-name{font-size:10px;padding:0 6px}
+ .staff-inner{min-height:28px;gap:6px}.staff-icon .icon{width:13px;height:13px}
+ .schedule-sheet tbody td.off-cell{font-size:12px}.schedule-sheet tbody td.count-cell{font-size:13px}
+ .schedule-sheet tbody td.shift-cell{font-size:10px}
+ .row-move{display:none!important}
+ .sheet-bottom{margin-top:8px}.legend-area{background:none;border:0;padding:0}
+ .legend-heading{font-size:11px}.legend-item{font-size:10px}.legend-swatch{width:36px;height:12px}
+}

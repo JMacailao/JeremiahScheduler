@@ -10,20 +10,45 @@
 <body>
 <main class="page">
   <header class="report-header">
-    <div class="hospital-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>Calapan City, Oriental Mindoro, Philippines</small></div></div>
-    <div class="report-title"><h1>IT DEPARTMENT SCHEDULE</h1><div id="periodTitle">NOVEMBER 24 – DECEMBER 08, 2026</div></div>
+    <div class="hospital-brand"><div class="logo-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>Calapan City, Oriental Mindoro, Philippines</small></div></div>
+    <div class="report-title"><div class="title-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2.5"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 18h.01M12 18h.01M16.5 18h.01" stroke-width="3"/></svg></div><div class="title-text"><h1>IT DEPARTMENT SCHEDULE</h1><div id="periodTitle">NOVEMBER 24 – DECEMBER 08, 2026</div></div></div>
   </header>
   <section class="actions no-print">
-    <div class="period-controls"><label>Start date<input type="date" id="periodStart"></label><label>End date<input type="date" id="periodEnd"></label><button class="btn btn-light" id="applyPeriod">Apply dates</button></div>
-    <div class="action-buttons"><span class="connection" id="connectionText">Sign in required</span><span class="user-role" id="userRole"></span><button class="btn btn-light" id="logoutBtn">Sign out</button><button class="btn btn-light" id="openEmployeeBtn">＋ Add employee</button><button class="btn btn-light" id="openManageEmployeesBtn">Manage employees</button><button class="btn btn-light" id="openUserBtn">＋ Add user</button><button class="btn btn-light" id="openManageUsersBtn">Manage users</button><button class="btn btn-light" id="openPresetBtn">＋ Add shift option</button><button class="btn btn-light" id="openSavedSchedulesBtn">Saved schedules</button><button class="btn btn-primary" id="openScheduleBtn">＋ Assign schedule</button><button class="btn btn-light" id="exportExcelBtn">Export to Excel</button><button class="btn btn-dark" id="printBtn">Print schedule</button></div>
-  </section>
-  <section class="sheet-wrap">
-    <div class="sheet-scroll">
-      <table class="schedule-sheet"><thead id="sheetHead"></thead><tbody id="sheetBody"><tr><td class="loading" colspan="20">Loading schedule…</td></tr></tbody></table>
+    <div class="toolbar-row">
+      <div class="period-controls">
+        <label class="date-field"><span class="date-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><span class="date-input"><span>Start date</span><input type="date" id="periodStart"></span></label>
+        <label class="date-field"><span class="date-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><span class="date-input"><span>End date</span><input type="date" id="periodEnd"></span></label>
+        <button class="btn btn-blue" id="applyPeriod"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Apply dates</span></button>
+      </div>
+      <span class="toolbar-divider"></span>
+      <div class="session-info"><span class="connection" id="connectionText">Sign in required</span><span class="user-role" id="userRole"></span><button class="btn btn-light" id="logoutBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/><path d="m8 17-5-5 5-5"/><path d="M3 12h12"/></svg><span>Sign out</span></button></div>
+    </div>
+    <div class="toolbar-row toolbar-buttons">
+      <div class="action-group">
+        <button class="btn btn-primary" id="openScheduleBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Assign schedule</span></button>
+        <button class="btn btn-light" id="exportExcelBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 12 6 6M15 12l-6 6"/></svg><span class="btn-label">Export to Excel</span></button>
+        <button class="btn btn-blue" id="printBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg><span>Print schedule</span></button>
+      </div>
+      <span class="toolbar-divider"></span>
+      <div class="action-group">
+        <button class="btn btn-light" id="openEmployeeBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg><span>Add employee</span></button>
+        <button class="btn btn-light" id="openManageEmployeesBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Manage employees</span></button>
+        <button class="btn btn-light" id="openUserBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg><span>Add user</span></button>
+        <button class="btn btn-light" id="openManageUsersBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Manage users</span></button>
+        <button class="btn btn-light" id="openPresetBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Add shift option</span></button>
+        <button class="btn btn-light" id="openSavedSchedulesBtn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span>Saved schedules</span></button>
+      </div>
     </div>
   </section>
-  <section class="legend-area"><strong class="legend-heading">LEGEND:</strong><div id="legendItems" class="legend-items"></div><div class="legend-item"><span class="legend-swatch off"></span><span>Day Off (DO)</span></div></section>
-  <footer class="sheet-footer no-print"><span id="employeeCount">0 employees</span><span>Employee scheduling worksheet</span></footer>
+  <section class="sheet-card">
+    <div class="sheet-wrap">
+      <table class="schedule-sheet"><thead id="sheetHead"></thead><tbody id="sheetBody"><tr><td class="loading" colspan="20">Loading schedule…</td></tr></tbody></table>
+    </div>
+    <div class="sheet-bottom">
+      <section class="legend-area"><strong class="legend-heading">LEGEND:</strong><div id="legendItems" class="legend-items"></div><div class="legend-item"><span class="legend-swatch off"></span><span>Day Off (DO)</span></div></section>
+      <div class="sheet-meta no-print"><span class="meta-count"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="employeeCount">0 employees</span></span><span class="meta-pill"><svg class="icon icon-green" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg><span>Employee scheduling worksheet</span></span></div>
+    </div>
+  </section>
 </main>
 
 <!-- Schedule modal -->
@@ -65,7 +90,7 @@
 <!-- Firebase Authentication login -->
 <div class="login-screen" id="loginScreen">
   <form class="login-card hidden" id="setupForm">
-    <div class="hospital-brand login-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>INITIAL SYSTEM SETUP</small></div></div>
+    <div class="hospital-brand login-brand"><div class="logo-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>INITIAL SYSTEM SETUP</small></div></div>
     <div class="setup-pill">FIRST-TIME SETUP</div>
     <h2>Create the first administrator</h2>
     <p>This Firebase database has not been initialized. Create the administrator account to secure and manage the scheduler.</p>
@@ -78,7 +103,7 @@
     <small>This one-time setup is locked after the first administrator is created.</small>
   </form>
   <form class="login-card" id="loginForm">
-    <div class="hospital-brand login-brand"><div class="logo-mark">✚</div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>EMPLOYEE SCHEDULING</small></div></div>
+    <div class="hospital-brand login-brand"><div class="logo-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div><div><strong>LunaGoco</strong><span>Medical Center Inc.</span><small>EMPLOYEE SCHEDULING</small></div></div>
     <h2>Sign in to Shift Scheduler</h2><p>Use your authorized department account to continue.</p>
     <label class="field">Email address<input id="loginEmail" type="email" autocomplete="username" required placeholder="name@example.com"></label>
     <label class="field">Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter your password"></label>
