@@ -12,6 +12,8 @@ const canManage = () => ["admin","scheduler"].includes(userProfile?.role);
 const isAdmin = () => userProfile?.role === "admin";
 const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const safeText=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Rows follow the saved "order" field; employees without one go last, alphabetically.
+const compareEmployees=(x,y)=>{const a=Number.isFinite(x.order)?x.order:Infinity,b=Number.isFinite(y.order)?y.order:Infinity;return a!==b?(a<b?-1:1):(x.name||"").localeCompare(y.name||"")};
 const employeeName=id=>employees.find(e=>e.id===id)?.name||"Unknown employee";
 function showToast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600)}
 function formatTime(t){if(!t)return"";const[h,m]=t.split(":").map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}).replace(":00","").replace(" AM","am").replace(" PM","pm").toUpperCase()}
@@ -37,7 +39,7 @@ function renderSheet(){
  const headerDates=dates.map(d=>{const weekend=d.getDay()===0||d.getDay()===6;return `<th class="date-head ${weekend?"weekend":""}">${d.getDate()}</th>`}).join("");
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerDays}<th class="count-head">DO</th></tr><tr><th class="date-head">&nbsp;</th>${headerDates}<th class="date-head">&nbsp;</th></tr>`;
  if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
- else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");return `<tr><td class="staff-name">${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
+ else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to edit day off">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to edit">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to edit">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=isAdmin()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td class="staff-name${isAdmin()?" has-move":""}">${move}${safeText(emp.name)}</td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  $("employeeCount").textContent=`${employees.length} employee${employees.length===1?"":"s"}`;
  renderLegend();
 }
@@ -67,12 +69,12 @@ async function loadData(){
  } else if(userProfile.role==="scheduler"){
    if(!userProfile.department) throw new Error("Your account has no department. Ask the administrator to update your user profile.");
    [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(query(collection(db,"employees"),where("department","==",userProfile.department))),getDocs(query(collection(db,"schedules"),where("department","==",userProfile.department))),getDocs(collection(db,"shiftTemplates"))]);
-   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort((x,y)=>(x.name||"").localeCompare(y.name||""));
+   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
    schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
    shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
  } else {
    [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"schedules")),getDocs(collection(db,"shiftTemplates"))]);
-   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort((x,y)=>(x.name||"").localeCompare(y.name||""));
+   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
    schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
    shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
  }
@@ -87,7 +89,21 @@ async function loadData(){
  $("openScheduleBtn").classList.toggle("hidden",!canManage());
  if(userProfile.role==="employee") { $("employeeCount").textContent="Your schedule"; }
 }
-async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{await addDoc(collection(db,"employees"),{name,position,department,active:true,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
+async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{const order=Math.max(-1,...employees.map(x=>Number.isFinite(x.order)?x.order:-1))+1;await addDoc(collection(db,"employees"),{name,position,department,active:true,order,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
+let movingRow=false;
+async function moveEmployee(empId,dir){
+ if(!isAdmin()||movingRow)return;
+ const i=employees.findIndex(e=>e.id===empId),j=i+dir;
+ if(i<0||j<0||j>=employees.length)return;
+ const previous=employees.map(e=>({id:e.id,order:e.order}));
+ [employees[i],employees[j]]=[employees[j],employees[i]];
+ // Renumber every row so the saved order is always complete and gap-free.
+ const changed=[];employees.forEach((e,idx)=>{if(e.order!==idx){e.order=idx;changed.push(e)}});
+ renderSheet();populateEmployees();movingRow=true;
+ try{const batch=writeBatch(db);changed.forEach(e=>batch.update(doc(db,"employees",e.id),{order:e.order}));await batch.commit();}
+ catch(err){console.error(err);previous.forEach(p=>{const e=employees.find(x=>x.id===p.id);if(e)e.order=p.order});employees.sort(compareEmployees);renderSheet();populateEmployees();showToast("Unable to save the new order. Check Firestore rules.");}
+ finally{movingRow=false;}
+}
 function renderEmployeeList(){
  const host=$("employeeList");if(!host)return;
  if(!employees.length){host.innerHTML='<span class="saved-empty">No employees yet.</span>';return;}
@@ -228,7 +244,7 @@ async function createFirstAdmin(e){
 function init(){
  const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
  $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
- $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(cell)openCellEditor(cell.dataset.employee,cell.dataset.date)});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
+ $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b&&!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move))});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(cell)openCellEditor(cell.dataset.employee,cell.dataset.date)});$("cellAssignmentType").addEventListener("change",updateCellEditorFields);$("cellEditForm").addEventListener("submit",saveCellAssignment);["closeCellEdit","cancelCellEdit"].forEach(id=>$(id).addEventListener("click",()=>$("cellEditModal").classList.add("hidden")));$("cellEditModal").addEventListener("click",e=>{if(e.target===$("cellEditModal"))$("cellEditModal").classList.add("hidden")});
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
