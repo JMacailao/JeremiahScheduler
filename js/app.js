@@ -81,6 +81,7 @@ async function loadData(){
  $("userRole").textContent=`${userProfile.role.toUpperCase()}${userProfile.department?" · "+userProfile.department:""} · ${currentUser.email||""}`;
  $("openEmployeeBtn").classList.toggle("hidden",!isAdmin());
  $("openManageEmployeesBtn").classList.toggle("hidden",!isAdmin());
+ $("openManageUsersBtn").classList.toggle("hidden",!isAdmin());
  $("openUserBtn").classList.toggle("hidden",!isAdmin());
  $("openPresetBtn").classList.toggle("hidden",!isAdmin());
  $("openScheduleBtn").classList.toggle("hidden",!canManage());
@@ -110,6 +111,29 @@ async function deleteEmployee(empId,btn){
   const linked=userSnap.size;
   showToast(`${emp.name} deleted${linked?` (${linked} linked login profile${linked===1?"":"s"} removed)`:""}.`);
  }catch(err){console.error(err);$("manageEmployeesError").textContent="Unable to delete employee. Check Firestore rules.";btn.disabled=false;btn.textContent="Delete";}
+}
+let userAccounts=[];
+const ROLE_LABELS={admin:"Administrator",scheduler:"Department scheduler",employee:"Employee"};
+async function openManageUsers(){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ $("manageUsersError").textContent="";$("userList").innerHTML='<span class="saved-empty">Loading users…</span>';openSimple("manageUsersModal");
+ try{const snap=await getDocs(collection(db,"users"));userAccounts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>(x.name||"").localeCompare(y.name||""));renderUserList();}
+ catch(err){console.error(err);$("userList").innerHTML="";$("manageUsersError").textContent="Unable to load users. Check Firestore rules.";}
+}
+function renderUserList(){
+ const host=$("userList");
+ if(!userAccounts.length){host.innerHTML='<span class="saved-empty">No user accounts yet.</span>';return;}
+ host.innerHTML=userAccounts.map(u=>{const self=u.id===currentUser?.uid;const linked=u.role==="employee"?` · linked to ${safeText(employeeName(u.employeeId))}`:"";return `<div class="saved-item"><div><strong>${safeText(u.name||"Unnamed user")}${self?" (you)":""}</strong><small>${safeText(u.email||"")}</small><small>${safeText(ROLE_LABELS[u.role]||u.role||"No role")}${u.department?" · "+safeText(u.department):""}${linked}</small></div>${self?'<small>Cannot delete yourself</small>':`<button class="btn btn-danger user-delete" data-id="${safeText(u.id)}">Delete</button>`}</div>`}).join("");
+ host.querySelectorAll(".user-delete").forEach(btn=>btn.addEventListener("click",()=>deleteUserAccount(btn.dataset.id,btn)));
+}
+async function deleteUserAccount(uid,btn){
+ if(!isAdmin()){showToast("Administrator access required.");return;}
+ const u=userAccounts.find(x=>x.id===uid);if(!u||uid===currentUser?.uid)return;
+ const adminWarning=u.role==="admin"?"\n\nThis user is an administrator and will lose all admin access.":"";
+ if(!confirm(`Delete user ${u.name||u.email}?${adminWarning}\n\nThey will no longer be able to use the scheduler. Their Firebase sign-in account (${u.email||"no email"}) must be removed separately in Firebase Console → Authentication → Users.`))return;
+ $("manageUsersError").textContent="";btn.disabled=true;btn.textContent="Deleting…";
+ try{await deleteDoc(doc(db,"users",uid));userAccounts=userAccounts.filter(x=>x.id!==uid);renderUserList();showToast("User deleted. Remove their sign-in in Firebase Console.");}
+ catch(err){console.error(err);btn.disabled=false;btn.textContent="Delete";$("manageUsersError").textContent="Unable to delete user. Check Firestore rules.";}
 }
 function populateUserEmployeeOptions(){const linked=employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");$("linkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+linked;}
 function toggleEmployeeLink(){const employeeRole=$("newUserRole").value==="employee";$("linkEmployeeField").classList.toggle("hidden",!employeeRole);$("linkEmployeeSelect").required=employeeRole;}
@@ -210,6 +234,7 @@ function init(){
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
  $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";openSimple("employeeModal")});
  $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();toggleEmployeeLink();$("newUserDepartment").value=userProfile?.department||"";openSimple("userModal")});
+ $("openManageUsersBtn").addEventListener("click",openManageUsers);["closeManageUsersModal","doneManageUsers"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageUsersModal")));$("manageUsersModal").addEventListener("click",e=>{if(e.target===$("manageUsersModal"))closeSimple("manageUsersModal")});
  $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
  $("openManageEmployeesBtn").addEventListener("click",()=>{$("manageEmployeesError").textContent="";renderEmployeeList();openSimple("manageEmployeesModal")});["closeManageEmployeesModal","doneManageEmployees"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageEmployeesModal")));$("manageEmployeesModal").addEventListener("click",e=>{if(e.target===$("manageEmployeesModal"))closeSimple("manageEmployeesModal")});
  $("closeEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("cancelEmployeeModal").addEventListener("click",()=>closeSimple("employeeModal"));$("employeeForm").addEventListener("submit",addEmployee);
