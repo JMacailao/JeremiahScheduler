@@ -163,3 +163,5 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
 @keyframes copied-pulse{50%{outline-color:#1f5fd655}}
 @media (prefers-reduced-motion:reduce){.schedule-sheet tbody td.cell-copied{animation:none}}
 #cellEditForm .shift-radios{margin-bottom:12px}
+.dept-add{display:flex;gap:10px;margin-bottom:4px}.dept-add input{flex:1;border:1px solid #d7d8df;border-radius:8px;padding:10px 12px;font:14px "DM Sans",Arial,sans-serif}
+.period-controls .date-input select{border:1px solid #cfd4df;border-radius:6px;padding:7px 10px;font:500 14px "DM Sans",Arial,sans-serif;color:#1c2333;background:#fff;min-width:190px}

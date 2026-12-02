@@ -65,6 +65,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /departments/{departmentId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+      allow delete: if isAdmin();
+    }
+
     match /shiftTemplates/{shiftId} {
       allow read: if signedIn();
       allow create, update, delete: if isAdmin();

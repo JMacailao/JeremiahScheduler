@@ -7,14 +7,14 @@ import { firebaseConfig } from "./firebase-config.js";
 const $ = id => document.getElementById(id);
 const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const SHIFT_COLORS = ["shift-blue","shift-orange","shift-yellow","shift-green","shift-purple","shift-red"];
-let db, auth, currentUser=null, userProfile=null, isBootstrapping=false, employees=[], schedules=[], shiftTemplates=[], periodStart=new Date(), periodEnd=new Date(), toastTimer;
+let db, auth, currentUser=null, userProfile=null, isBootstrapping=false, employees=[], allEmployees=[], departments=[], departmentsUnavailable=false, viewDepartment="", schedules=[], shiftTemplates=[], periodStart=new Date(), periodEnd=new Date(), toastTimer;
 const canManage = () => ["admin","scheduler"].includes(userProfile?.role);
 const isAdmin = () => userProfile?.role === "admin";
 const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const safeText=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Rows follow the saved "order" field; employees without one go last, alphabetically.
 const compareEmployees=(x,y)=>{const a=Number.isFinite(x.order)?x.order:Infinity,b=Number.isFinite(y.order)?y.order:Infinity;return a!==b?(a<b?-1:1):(x.name||"").localeCompare(y.name||"")};
-const employeeName=id=>employees.find(e=>e.id===id)?.name||"Unknown employee";
+const employeeName=id=>allEmployees.find(e=>e.id===id)?.name||employees.find(e=>e.id===id)?.name||"Unknown employee";
 function showToast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600)}
 function formatTime(t){if(!t)return"";const[h,m]=t.split(":").map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}).replace(":00","").replace(" AM","am").replace(" PM","pm").toUpperCase()}
 function shortTime(t){if(!t)return"";const[h,m]=t.split(":").map(Number);return `${h%12||12}${m?":"+String(m).padStart(2,"0"):""}`}
@@ -35,10 +35,12 @@ function renderSheet(){
  const startLabel=periodStart.toLocaleDateString("en-US",{month:"short",day:"numeric"}).toUpperCase();
  const endLabel=periodEnd.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}).toUpperCase();
  $("periodTitle").textContent=`${startLabel} – ${endLabel}`;
+ const titleDept=isAdmin()?viewDepartment:(userProfile?.department||employees[0]?.department||"");
+ $("sheetTitle").textContent=`${titleDept||"All departments"} schedule`.toUpperCase();
  const isWeekend=d=>d.getDay()===0||d.getDay()===6;
  const headerCells=dates.map(d=>`<th class="day-head${isWeekend(d)?" weekend":""}"><span class="dow">${d.toLocaleDateString("en-US",{weekday:"short"}).toUpperCase()}</span><span class="dom">${d.getDate()}</span></th>`).join("");
  $("sheetHead").innerHTML=`<tr><th class="staff-head">STAFF</th>${headerCells}<th class="count-head">DO</th></tr>`;
- if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">No employees yet. Select “Add employee” to get started.</td></tr>`;}
+ if(!employees.length){$("sheetBody").innerHTML=`<tr><td colspan="${dates.length+2}" class="loading">${viewDepartment?`No employees in ${safeText(viewDepartment)} yet.`:"No employees yet."} Select “Add employee” to get started.</td></tr>`;}
  else{$("sheetBody").innerHTML=employees.map(emp=>{let doCount=0;const cells=dates.map(d=>{const shift=getShiftFor(emp.id,d),key=dateKey(d),attrs=`data-cell-edit="1" data-employee="${safeText(emp.id)}" data-date="${key}"`;if(!shift){doCount++;return `<td class="off-cell editable-cell" ${attrs} title="Click to select · double-click to edit · Ctrl+click to select several">DO</td>`}if(shift.type==="custom")return `<td class="shift-cell shift-purple editable-cell" ${attrs} title="${safeText(shift.label||"Custom schedule")} · Click to select · double-click to edit · Ctrl+click to select several">${safeText(shift.label||"CUSTOM")}</td>`;return `<td class="shift-cell ${colorClass(shift)} editable-cell" ${attrs} title="${safeText(formatTime(shift.start)+" - "+formatTime(shift.end))} · Click to select · double-click to edit · Ctrl+click to select several">${safeText(shiftCode(shift))}</td>`}).join("");const i=employees.indexOf(emp),move=canManage()?`<span class="row-move no-print"><button type="button" class="row-move-btn" data-move="-1" data-id="${safeText(emp.id)}" title="Move up" aria-label="Move ${safeText(emp.name)} up" ${i===0?"disabled":""}>▲</button><button type="button" class="row-move-btn" data-move="1" data-id="${safeText(emp.id)}" title="Move down" aria-label="Move ${safeText(emp.name)} down" ${i===employees.length-1?"disabled":""}>▼</button></span>`:"";return `<tr><td data-employee-id="${safeText(emp.id)}" class="staff-name${canManage()?" has-move":""}${isAdmin()?" can-edit":""}"${isAdmin()?' title="Click to edit name · drag to reorder"':canManage()?' title="Drag to reorder"':""}><div class="staff-inner"><span class="staff-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span class="staff-label">${safeText(emp.name)}</span>${move}</div></td>${cells}<td class="count-cell">${doCount}</td></tr>`}).join("")}
  fitStaffColumn();
  if(typeof selectedCells!=="undefined"){const valid=new Set();document.querySelectorAll("#sheetBody [data-cell-edit]").forEach(c=>valid.add(`${c.dataset.employee}|${c.dataset.date}`));[...selectedCells].forEach(k=>{if(!valid.has(k))selectedCells.delete(k)});refreshSelectionUI();}
@@ -79,22 +81,24 @@ async function loadData(){
  if(userProfile.role==="employee"){
    if(!userProfile.employeeId) throw new Error("Your account is missing its employeeId. Ask an administrator to link your account.");
    employeeSnap=await getDoc(doc(db,"employees",userProfile.employeeId));
-   employees=employeeSnap.exists()?[{id:employeeSnap.id,...employeeSnap.data()}]:[];
+   allEmployees=employeeSnap.exists()?[{id:employeeSnap.id,...employeeSnap.data()}]:[];
    scheduleSnap=await getDocs(query(collection(db,"schedules"),where("employeeId","==",userProfile.employeeId)));
    schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
    shiftTemplates=[];
  } else if(userProfile.role==="scheduler"){
    if(!userProfile.department) throw new Error("Your account has no department. Ask the administrator to update your user profile.");
    [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(query(collection(db,"employees"),where("department","==",userProfile.department))),getDocs(query(collection(db,"schedules"),where("department","==",userProfile.department))),getDocs(collection(db,"shiftTemplates"))]);
-   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
+   allEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
    schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
    shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
  } else {
    [employeeSnap,scheduleSnap,presetSnap]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"schedules")),getDocs(collection(db,"shiftTemplates"))]);
-   employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
+   allEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.active!==false).sort(compareEmployees);
    schedules=scheduleSnap.docs.map(d=>({id:d.id,...d.data()}));
    shiftTemplates=presetSnap.empty?presetDefaults():presetSnap.docs.map(d=>({id:d.id,...d.data()}));
+   await loadDepartments();
  }
+ applyDepartmentView();
  populateEmployees();populatePresets();renderSheet();renderSavedSchedules();
  $("connectionText").textContent="Firebase connected";$("connectionText").classList.add("online");
  $("userRole").textContent=`${userProfile.role.toUpperCase()}${userProfile.department?" · "+userProfile.department:""} · ${currentUser.email||""}`;
@@ -103,10 +107,12 @@ async function loadData(){
  $("openManageUsersBtn").classList.toggle("hidden",!isAdmin());
  $("openUserBtn").classList.toggle("hidden",!isAdmin());
  $("openPresetBtn").classList.toggle("hidden",!isAdmin());
+ $("openDepartmentsBtn").classList.toggle("hidden",!isAdmin());
+ $("departmentViewField").classList.toggle("hidden",!isAdmin());
  $("openScheduleBtn").classList.toggle("hidden",!canManage());
  if(userProfile.role==="employee") { $("employeeCount").textContent="Your schedule"; }
 }
-async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Enter a department.";return}if(employees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{const order=Math.max(-1,...employees.map(x=>Number.isFinite(x.order)?x.order:-1))+1;await addDoc(collection(db,"employees"),{name,position,department,active:true,order,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
+async function addEmployee(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const name=$("newEmployeeName").value.trim(),position=$("newEmployeePosition").value.trim(),department=$("newEmployeeDepartment").value.trim();$("employeeError").textContent="";if(!name){$("employeeError").textContent="Enter an employee name.";return}if(!department){$("employeeError").textContent="Choose a department. To add a new one, use Departments first.";return}if(allEmployees.some(x=>x.name.toLowerCase()===name.toLowerCase())){$("employeeError").textContent="Employee already exists.";return}try{const order=Math.max(-1,...allEmployees.map(x=>Number.isFinite(x.order)?x.order:-1))+1;await addDoc(collection(db,"employees"),{name,position,department,active:true,order,createdAt:serverTimestamp()});$("employeeForm").reset();closeSimple("employeeModal");await loadData();showToast("Employee added.")}catch(err){console.error(err);$("employeeError").textContent="Unable to add employee. Check Firestore rules."}}
 let movingRow=false;
 async function moveEmployee(empId,dir){const i=employees.findIndex(e=>e.id===empId);await reorderEmployee(i,i+dir)}
 async function reorderEmployee(from,to){
@@ -157,16 +163,16 @@ function initRowDrag(){
 }
 function openEditEmployee(empId){
  if(!isAdmin()){showToast("Only administrators can edit employee names.");return;}
- const emp=employees.find(e=>e.id===empId);if(!emp)return;
+ const emp=allEmployees.find(e=>e.id===empId);if(!emp)return;
  $("editEmployeeId").value=empId;$("editEmployeeName").value=emp.name||"";$("editEmployeeError").textContent="";
  openSimple("editEmployeeModal");$("editEmployeeName").focus();$("editEmployeeName").select();
 }
 async function saveEmployeeEdit(e){
  e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}
- const empId=$("editEmployeeId").value,emp=employees.find(x=>x.id===empId);if(!emp)return;
+ const empId=$("editEmployeeId").value,emp=allEmployees.find(x=>x.id===empId);if(!emp)return;
  const name=$("editEmployeeName").value.trim();$("editEmployeeError").textContent="";
  if(!name){$("editEmployeeError").textContent="Enter an employee name.";return;}
- if(employees.some(x=>x.id!==empId&&(x.name||"").toLowerCase()===name.toLowerCase())){$("editEmployeeError").textContent="Another employee already has this name.";return;}
+ if(allEmployees.some(x=>x.id!==empId&&(x.name||"").toLowerCase()===name.toLowerCase())){$("editEmployeeError").textContent="Another employee already has this name.";return;}
  if(name===emp.name){closeSimple("editEmployeeModal");return;}
  const btn=$("saveEditEmployeeBtn");btn.disabled=true;btn.textContent="Saving…";
  try{await updateDoc(doc(db,"employees",empId),{name,updatedAt:serverTimestamp()});closeSimple("editEmployeeModal");await loadData();renderEmployeeList();showToast("Employee name updated.");}
@@ -175,14 +181,14 @@ async function saveEmployeeEdit(e){
 }
 function renderEmployeeList(){
  const host=$("employeeList");if(!host)return;
- if(!employees.length){host.innerHTML='<span class="saved-empty">No employees yet.</span>';return;}
- host.innerHTML=employees.map(emp=>{const count=schedules.filter(s=>s.employeeId===emp.id).length;return `<div class="saved-item"><div><strong>${safeText(emp.name)}</strong><small>${safeText(emp.position||"No position")} · ${safeText(emp.department||"No department")}</small><small>${count} saved schedule${count===1?"":"s"}</small></div><div class="saved-actions"><button class="btn btn-light employee-edit" data-id="${safeText(emp.id)}">Edit name</button><button class="btn btn-danger employee-delete" data-id="${safeText(emp.id)}">Delete</button></div></div>`}).join("");
+ if(!allEmployees.length){host.innerHTML='<span class="saved-empty">No employees yet.</span>';return;}
+ host.innerHTML=allEmployees.map(emp=>{const count=schedules.filter(s=>s.employeeId===emp.id).length;return `<div class="saved-item"><div><strong>${safeText(emp.name)}</strong><small>${safeText(emp.position||"No position")} · ${safeText(emp.department||"No department")}</small><small>${count} saved schedule${count===1?"":"s"}</small></div><div class="saved-actions"><button class="btn btn-light employee-edit" data-id="${safeText(emp.id)}">Edit name</button><button class="btn btn-danger employee-delete" data-id="${safeText(emp.id)}">Delete</button></div></div>`}).join("");
  host.querySelectorAll(".employee-edit").forEach(btn=>btn.addEventListener("click",()=>openEditEmployee(btn.dataset.id)));
  host.querySelectorAll(".employee-delete").forEach(btn=>btn.addEventListener("click",()=>deleteEmployee(btn.dataset.id,btn)));
 }
 async function deleteEmployee(empId,btn){
  if(!isAdmin()){showToast("Administrator access required.");return;}
- const emp=employees.find(x=>x.id===empId);if(!emp)return;
+ const emp=allEmployees.find(x=>x.id===empId);if(!emp)return;
  const scheduleCount=schedules.filter(s=>s.employeeId===empId).length;
  if(!confirm(`Delete ${emp.name}?\n\nThis permanently removes the employee record, ${scheduleCount} saved schedule${scheduleCount===1?"":"s"}, and any employee login profile linked to them. This cannot be undone.`))return;
  $("manageEmployeesError").textContent="";btn.disabled=true;btn.textContent="Deleting…";
@@ -214,7 +220,7 @@ function renderUserList(){
  host.querySelectorAll(".user-delete").forEach(btn=>btn.addEventListener("click",()=>deleteUserAccount(btn.dataset.id,btn)));
 }
 function toggleEditUserFields(){
- const role=$("editUserRole").value;
+ const role=$("editUserRole").value;const empty=$("editUserDepartment").querySelector('option[value=""]');if(empty)empty.textContent=role==="admin"?"No department":"Select department";
  $("editLinkEmployeeField").classList.toggle("hidden",role!=="employee");
  $("editUserDepartmentLabel").textContent=role==="admin"?"Department (optional)":"Department";
 }
@@ -224,9 +230,9 @@ function openEditUser(uid){
  $("editUserId").value=uid;$("editUserError").textContent="";
  $("editUserSubtitle").textContent=`${u.name||"Unnamed user"}${u.email?" · "+u.email:""}`;
  $("editUserRole").value=["admin","scheduler","employee"].includes(u.role)?u.role:"scheduler";
- $("editUserDepartment").value=u.department||"";
- $("editLinkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");
- $("editLinkEmployeeSelect").value=u.employeeId&&employees.some(e=>e.id===u.employeeId)?u.employeeId:"";
+ fillDepartmentSelect($("editUserDepartment"),u.department||"",{allowEmpty:true});
+ $("editLinkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+allEmployees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");
+ $("editLinkEmployeeSelect").value=u.employeeId&&allEmployees.some(e=>e.id===u.employeeId)?u.employeeId:"";
  toggleEditUserFields();openSimple("editUserModal");
 }
 async function saveUserAccess(e){
@@ -234,9 +240,9 @@ async function saveUserAccess(e){
  const uid=$("editUserId").value,u=userAccounts.find(x=>x.id===uid);if(!u||uid===currentUser?.uid)return;
  const role=$("editUserRole").value,department=$("editUserDepartment").value.trim(),employeeId=$("editLinkEmployeeSelect").value;
  $("editUserError").textContent="";
- if(role!=="admin"&&!department){$("editUserError").textContent="Enter a department.";return;}
+ if(role!=="admin"&&!department){$("editUserError").textContent="Choose a department.";return;}
  if(role==="employee"&&!employeeId){$("editUserError").textContent="Select the employee record to link.";return;}
- if(role==="employee"&&employees.find(x=>x.id===employeeId)?.department!==department){$("editUserError").textContent="The linked employee must belong to the selected department.";return;}
+ if(role==="employee"&&allEmployees.find(x=>x.id===employeeId)?.department!==department){$("editUserError").textContent="The linked employee must belong to the selected department.";return;}
  const name=u.name||u.email||"this user";
  if(role==="admin"&&u.role!=="admin"&&!confirm(`Make ${name} an administrator?\n\nAdministrators have full access: they can add, edit and delete employees, schedules, shift options and other users in every department.`))return;
  if(u.role==="admin"&&role!=="admin"&&!confirm(`Remove administrator access from ${name}?`))return;
@@ -259,18 +265,80 @@ async function deleteUserAccount(uid,btn){
  try{await deleteDoc(doc(db,"users",uid));userAccounts=userAccounts.filter(x=>x.id!==uid);renderUserList();showToast("User deleted. Remove their sign-in in Firebase Console.");}
  catch(err){console.error(err);btn.disabled=false;btn.textContent="Delete";$("manageUsersError").textContent="Unable to delete user. Check Firestore rules.";}
 }
-function populateUserEmployeeOptions(){const linked=employees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");$("linkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+linked;}
-function toggleEmployeeLink(){const role=$("newUserRole").value,employeeRole=role==="employee";$("linkEmployeeField").classList.toggle("hidden",!employeeRole);$("linkEmployeeSelect").required=employeeRole;$("newUserDepartment").required=role!=="admin";$("newUserDepartmentLabel").textContent=role==="admin"?"Department (optional)":"Department";}
-async function addDepartmentUser(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}const name=$("newUserName").value.trim(),email=$("newUserEmail").value.trim(),password=$("newUserPassword").value,department=$("newUserDepartment").value.trim(),role=$("newUserRole").value,employeeId=$("linkEmployeeSelect").value;$("userError").textContent="";if(!name||!email||(!department&&role!=="admin")){$("userError").textContent="Complete all required fields.";return;}if(password.length<8){$("userError").textContent="Password must contain at least 8 characters.";return;}if(role==="employee"&&!employeeId){$("userError").textContent="Select the employee record to link.";return;}if(role==="employee"&&employees.find(x=>x.id===employeeId)?.department!==department){$("userError").textContent="The linked employee must belong to the selected department.";return;}if(role==="admin"&&!confirm(`Create ${name} as an administrator?\n\nAdministrators have full access: they can add, edit and delete employees, schedules, shift options and other users in every department.`))return;const btn=$("createUserBtn");btn.disabled=true;btn.textContent="Creating account…";let secondaryApp,secondaryAuth;try{const {initializeApp,getApps}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");const {getAuth,createUserWithEmailAndPassword,signOut}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");secondaryApp=getApps().find(a=>a.name==="UserAccountCreation")||initializeApp(firebaseConfig,"UserAccountCreation");secondaryAuth=getAuth(secondaryApp);const credential=await createUserWithEmailAndPassword(secondaryAuth,email,password);const profile={name,email,role,createdAt:serverTimestamp()};if(department)profile.department=department;if(role==="employee")profile.employeeId=employeeId;await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js").then(({setDoc})=>setDoc(doc(db,"users",credential.user.uid),profile));await signOut(secondaryAuth);$("userForm").reset();toggleEmployeeLink();closeSimple("userModal");showToast(role==="admin"?"Administrator account created.":"User account created and department assigned.");}catch(err){console.error(err);$("userError").textContent=err?.code==="auth/email-already-in-use"?"This email already has a Firebase Authentication account.":(err?.message||"Unable to create user. Check Firebase Authentication and Firestore rules.");}finally{btn.disabled=false;btn.textContent="Create user account";}}
+// ---- Departments: list, add/delete, and the department view ----
+const DEPT_KEY="scheduler.viewDepartment";
+async function loadDepartments(){
+ try{const snap=await getDocs(collection(db,"departments"));departments=snap.docs.map(d=>({id:d.id,...d.data()})).filter(d=>typeof d.name==="string"&&d.name.trim());departmentsUnavailable=false;}
+ catch(err){console.warn("Departments could not be loaded; publish the latest Firestore rules.",err);departments=[];departmentsUnavailable=true;}
+}
+// Saved departments plus any department already used by an employee (so older data still shows up).
+function departmentNames(){
+ const names=new Map();
+ departments.forEach(d=>names.set(d.name.trim(),true));
+ allEmployees.forEach(e=>{const n=(e.department||"").trim();if(n)names.set(n,true)});
+ return [...names.keys()].sort((a,b)=>a.localeCompare(b));
+}
+function applyDepartmentView(){
+ if(isAdmin()){
+  if(!viewDepartment){try{viewDepartment=localStorage.getItem(DEPT_KEY)||""}catch{}}
+  if(viewDepartment&&!departmentNames().includes(viewDepartment))viewDepartment="";
+  const sel=$("departmentView");
+  sel.innerHTML='<option value="">All departments</option>'+departmentNames().map(n=>`<option value="${safeText(n)}">${safeText(n)}</option>`).join("");
+  sel.value=viewDepartment;
+ }else viewDepartment="";
+ employees=viewDepartment?allEmployees.filter(e=>(e.department||"").trim()===viewDepartment):allEmployees.slice();
+}
+function setDepartmentView(name){
+ viewDepartment=name||"";try{localStorage.setItem(DEPT_KEY,viewDepartment)}catch{}
+ if(typeof clearSelection==="function")clearSelection();
+ applyDepartmentView();populateEmployees();renderSheet();renderSavedSchedules();
+}
+function fillDepartmentSelect(sel,current,{allowEmpty=false,emptyLabel="Select department"}={}){
+ const names=departmentNames();if(current&&!names.includes(current))names.push(current);
+ sel.innerHTML=`<option value="">${allowEmpty?"No department":emptyLabel}</option>`+names.map(n=>`<option value="${safeText(n)}">${safeText(n)}</option>`).join("");
+ sel.value=current||"";
+}
+function renderDepartmentList(){
+ const host=$("departmentList"),names=departmentNames();
+ $("departmentRulesNote").classList.toggle("hidden",!departmentsUnavailable);
+ if(!names.length){host.innerHTML='<span class="saved-empty">No departments yet. Add one above.</span>';return;}
+ host.innerHTML=names.map(n=>{const count=allEmployees.filter(e=>(e.department||"").trim()===n).length,stored=departments.find(d=>d.name.trim()===n);
+  const del=count?`<button class="btn btn-danger" disabled title="Move or delete its employees first">Delete</button>`:stored?`<button class="btn btn-danger dept-delete" data-id="${safeText(stored.id)}">Delete</button>`:"";
+  return `<div class="saved-item"><div><strong>${safeText(n)}</strong><small>${count} employee${count===1?"":"s"}</small></div><div class="saved-actions"><button class="btn btn-light dept-view" data-name="${safeText(n)}">View schedule</button>${del}</div></div>`}).join("");
+ host.querySelectorAll(".dept-view").forEach(b=>b.addEventListener("click",()=>{closeSimple("departmentsModal");setDepartmentView(b.dataset.name)}));
+ host.querySelectorAll(".dept-delete").forEach(b=>b.addEventListener("click",()=>deleteDepartment(b.dataset.id,b)));
+}
+async function addDepartment(e){
+ e.preventDefault();if(!isAdmin())return;
+ const name=$("newDepartmentName").value.trim().replace(/\s+/g," ");$("departmentError").textContent="";
+ if(!name){$("departmentError").textContent="Enter a department name.";return;}
+ if(departmentNames().some(n=>n.toLowerCase()===name.toLowerCase())){$("departmentError").textContent="That department already exists.";return;}
+ const btn=$("addDepartmentBtn");btn.disabled=true;
+ try{const ref=await addDoc(collection(db,"departments"),{name,createdAt:serverTimestamp()});departments.push({id:ref.id,name});$("newDepartmentName").value="";applyDepartmentView();renderDepartmentList();showToast(`${name} added.`);}
+ catch(err){console.error(err);$("departmentError").textContent="Unable to add the department. Publish the latest Firestore rules (see README).";}
+ finally{btn.disabled=false;}
+}
+async function deleteDepartment(id,btn){
+ if(!isAdmin())return;const d=departments.find(x=>x.id===id);if(!d)return;
+ if(!confirm(`Delete the department "${d.name}"?`))return;
+ btn.disabled=true;
+ try{await deleteDoc(doc(db,"departments",id));departments=departments.filter(x=>x.id!==id);if(viewDepartment===d.name.trim())setDepartmentView("");else applyDepartmentView();renderDepartmentList();showToast(`${d.name} deleted.`);}
+ catch(err){console.error(err);btn.disabled=false;$("departmentError").textContent="Unable to delete the department. Check Firestore rules.";}
+}
+function populateUserEmployeeOptions(){const linked=allEmployees.map(emp=>`<option value="${safeText(emp.id)}">${safeText(emp.name)}${emp.department?" — "+safeText(emp.department):""}</option>`).join("");$("linkEmployeeSelect").innerHTML='<option value="">Select employee</option>'+linked;}
+function toggleEmployeeLink(){const role=$("newUserRole").value,employeeRole=role==="employee";$("linkEmployeeField").classList.toggle("hidden",!employeeRole);$("linkEmployeeSelect").required=employeeRole;$("newUserDepartment").required=role!=="admin";const empty=$("newUserDepartment").querySelector('option[value=""]');if(empty)empty.textContent=role==="admin"?"No department":"Select department";$("newUserDepartmentLabel").textContent=role==="admin"?"Department (optional)":"Department";}
+async function addDepartmentUser(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return;}const name=$("newUserName").value.trim(),email=$("newUserEmail").value.trim(),password=$("newUserPassword").value,department=$("newUserDepartment").value.trim(),role=$("newUserRole").value,employeeId=$("linkEmployeeSelect").value;$("userError").textContent="";if(!name||!email){$("userError").textContent="Complete all required fields.";return;}if(!department&&role!=="admin"){$("userError").textContent="Choose a department. To add a new one, use Departments first.";return;}if(password.length<8){$("userError").textContent="Password must contain at least 8 characters.";return;}if(role==="employee"&&!employeeId){$("userError").textContent="Select the employee record to link.";return;}if(role==="employee"&&allEmployees.find(x=>x.id===employeeId)?.department!==department){$("userError").textContent="The linked employee must belong to the selected department.";return;}if(role==="admin"&&!confirm(`Create ${name} as an administrator?\n\nAdministrators have full access: they can add, edit and delete employees, schedules, shift options and other users in every department.`))return;const btn=$("createUserBtn");btn.disabled=true;btn.textContent="Creating account…";let secondaryApp,secondaryAuth;try{const {initializeApp,getApps}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");const {getAuth,createUserWithEmailAndPassword,signOut}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");secondaryApp=getApps().find(a=>a.name==="UserAccountCreation")||initializeApp(firebaseConfig,"UserAccountCreation");secondaryAuth=getAuth(secondaryApp);const credential=await createUserWithEmailAndPassword(secondaryAuth,email,password);const profile={name,email,role,createdAt:serverTimestamp()};if(department)profile.department=department;if(role==="employee")profile.employeeId=employeeId;await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js").then(({setDoc})=>setDoc(doc(db,"users",credential.user.uid),profile));await signOut(secondaryAuth);$("userForm").reset();toggleEmployeeLink();closeSimple("userModal");showToast(role==="admin"?"Administrator account created.":"User account created and department assigned.");}catch(err){console.error(err);$("userError").textContent=err?.code==="auth/email-already-in-use"?"This email already has a Firebase Authentication account.":(err?.message||"Unable to create user. Check Firebase Authentication and Firestore rules.");}finally{btn.disabled=false;btn.textContent="Create user account";}}
 async function addPreset(e){e.preventDefault();if(!isAdmin()){showToast("Administrator access required.");return}const label=$("presetLabel").value.trim(),start=$("presetStart").value,end=$("presetEnd").value;$("presetError").textContent="";if(!label||!start||!end||end<=start){$("presetError").textContent="Enter a label and valid same-day time range.";return}if(shiftTemplates.some(p=>p.label.toLowerCase()===label.toLowerCase())){$("presetError").textContent="Shift option already exists.";return}try{await addDoc(collection(db,"shiftTemplates"),{label,start,end,createdAt:serverTimestamp()});await loadData();closeSimple("presetModal");$("presetForm").reset();showToast("Shift option saved.")}catch(err){console.error(err);$("presetError").textContent="Unable to save shift option."}}
 function applyPreset(){const p=shiftTemplates.find((x,i)=>(x.id||`local-${i}`)===$("shiftPresetSelect").value);if(!p)return;if(![...$("shiftName").options].some(o=>o.value===p.label)){const o=document.createElement("option");o.textContent=p.label;$("shiftName").append(o)}$("shiftName").value=p.label;document.querySelectorAll(".day-edit-row").forEach(row=>{if(row.querySelector(".day-enabled").checked&&row.querySelector(".assignment-type").value==="regular"){row.querySelector(".time-in").value=p.start;row.querySelector(".time-out").value=p.end}})}
 function validate(data){if(!data.employeeId)return"Select an employee.";if(!data.startDate||!data.endDate)return"Select a start and end date.";if(data.endDate<data.startDate)return"End date cannot be earlier than start date.";if(!Object.keys(data.days).length)return"Select at least one working day.";for(const[day,v]of Object.entries(data.days)){if(v.type==="custom"&&!v.label)return`${day}: enter a custom assignment name, e.g. YAKAP.`;if(v.type!=="custom"&&(!v.start||!v.end||v.end<=v.start))return`${day}: time-out must be later than time-in.`;}return""}
 async function saveSchedule(e){e.preventDefault();if(!canManage()){showToast("Schedule permission required.");return}const selectedEmployee=employees.find(x=>x.id===$("employeeSelect").value);const data={employeeId:$("employeeSelect").value,department:selectedEmployee?.department||userProfile.department||"",startDate:$("startDate").value,endDate:$("endDate").value,shiftName:$("shiftName").value,days:collectDays(),notes:$("notes").value.trim(),updatedAt:serverTimestamp()};const id=$("scheduleId").value;const error=validate(data);if(error){$("formError").textContent=error;return}try{if(id)await updateDoc(doc(db,"schedules",id),data);else{data.createdAt=serverTimestamp();await addDoc(collection(db,"schedules"),data)}$("scheduleForm").reset();$("scheduleId").value="";$("scheduleModal").classList.add("hidden");await loadData();showToast(id?"Schedule updated.":"Schedule saved. Form cleared.")}catch(err){console.error(err);$("formError").textContent="Unable to save schedule. Check Firestore rules."}}
+function visibleSchedules(){if(!viewDepartment)return schedules;const ids=new Set(employees.map(e=>e.id));return schedules.filter(s=>ids.has(s.employeeId))}
 function renderSavedSchedules(){
  const host=$("savedSchedules");if(!host)return;
  if(!canManage()){host.innerHTML='<span class="saved-empty">Saved schedule editing is available to administrators and schedulers.</span>';return;}
- if(!schedules.length){host.innerHTML='<span class="saved-empty">No saved schedules yet.</span>';return;}
- const sorted=[...schedules].sort((x,y)=>(y.startDate||"").localeCompare(x.startDate||""));
+ const list=visibleSchedules();
+ if(!list.length){host.innerHTML=`<span class="saved-empty">No saved schedules${viewDepartment?" for "+safeText(viewDepartment):""} yet.</span>`;return;}
+ const sorted=[...list].sort((x,y)=>(y.startDate||"").localeCompare(x.startDate||""));
  host.innerHTML=sorted.map(s=>`<div class="saved-item"><div><strong>${safeText(employeeName(s.employeeId))}</strong><small>${safeText(s.startDate||"")} to ${safeText(s.endDate||"")} · ${Object.keys(s.days||{}).length} assigned day(s)</small><small>${safeText(s.shiftName||"Schedule")}</small></div><div class="saved-actions"><button class="btn btn-light saved-edit" data-id="${safeText(s.id)}">Open / Edit</button>${isAdmin()?`<button class="btn btn-danger saved-delete" data-id="${safeText(s.id)}">Delete</button>`:""}</div></div>`).join("");
  host.querySelectorAll(".saved-delete").forEach(btn=>btn.addEventListener("click",()=>deleteSchedule(btn.dataset.id,btn)));
  host.querySelectorAll(".saved-edit").forEach(btn=>btn.addEventListener("click",()=>{const schedule=schedules.find(s=>s.id===btn.dataset.id);if(schedule){$("savedSchedulesModal").classList.add("hidden");openModal(schedule)}}));
@@ -335,7 +403,7 @@ async function applyAssignments(targets,assignment){
  });
  const ops=[];
  updates.forEach((data,id)=>ops.push(b=>b.update(doc(db,"schedules",id),data)));
- creates.forEach((keys,empId)=>{keys.sort();const ref=doc(collection(db,"schedules"));undo.creates.push({id:ref.id,keys:[...keys]});ops.push(b=>b.set(ref,{employeeId:empId,department:employees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,valueFor.get(`${empId}|${k}`)])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
+ creates.forEach((keys,empId)=>{keys.sort();const ref=doc(collection(db,"schedules"));undo.creates.push({id:ref.id,keys:[...keys]});ops.push(b=>b.set(ref,{employeeId:empId,department:allEmployees.find(x=>x.id===empId)?.department||userProfile.department||"",startDate:keys[0],endDate:keys[keys.length-1],shiftName:"Daily assignment",days:{},dateAssignments:Object.fromEntries(keys.map(k=>[k,valueFor.get(`${empId}|${k}`)])),createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))});
  for(let i=0;i<ops.length;i+=450){const batch=writeBatch(db);ops.slice(i,i+450).forEach(op=>op(batch));await batch.commit();}
  return undo;
 }
@@ -518,7 +586,7 @@ async function exportExcel(){
   ws.pageSetup.printArea=`A1:${ws.getColumn(lastCol).letter}${r}`;
   const buf=await wb.xlsx.writeBuffer();
   const blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`Schedule_${dateKey(periodStart)}_to_${dateKey(periodEnd)}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`Schedule_${viewDepartment?viewDepartment.replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")+"_":""}${dateKey(periodStart)}_to_${dateKey(periodEnd)}.xlsx`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   showToast("Excel file downloaded.");
  }catch(err){console.error(err);showToast(err?.message||"Unable to export to Excel.");}
  finally{btn.disabled=false;btn.querySelector(".btn-label").textContent="Export to Excel";}
@@ -598,8 +666,9 @@ function init(){
  $("openScheduleBtn").addEventListener("click",()=>openModal());$("closeModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("cancelModal").addEventListener("click",()=>$("scheduleModal").classList.add("hidden"));
  $("scheduleModal").addEventListener("click",e=>{if(e.target===$("scheduleModal"))$("scheduleModal").classList.add("hidden")});$("scheduleForm").addEventListener("submit",saveSchedule);
- $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";openSimple("employeeModal")});
- $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();toggleEmployeeLink();$("newUserDepartment").value=userProfile?.department||"";openSimple("userModal")});
+ $("openEmployeeBtn").addEventListener("click",()=>{$("employeeForm").reset();$("employeeError").textContent="";fillDepartmentSelect($("newEmployeeDepartment"),viewDepartment);openSimple("employeeModal")});
+ $("openDepartmentsBtn").addEventListener("click",()=>{$("departmentError").textContent="";renderDepartmentList();openSimple("departmentsModal");$("newDepartmentName").focus()});["closeDepartmentsModal","doneDepartments"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("departmentsModal")));$("departmentsModal").addEventListener("click",e=>{if(e.target===$("departmentsModal"))closeSimple("departmentsModal")});$("departmentForm").addEventListener("submit",addDepartment);$("departmentView").addEventListener("change",e=>setDepartmentView(e.target.value));
+ $("openUserBtn").addEventListener("click",()=>{$("userForm").reset();$("userError").textContent="";populateUserEmployeeOptions();fillDepartmentSelect($("newUserDepartment"),viewDepartment);toggleEmployeeLink();openSimple("userModal")});
  $("openManageUsersBtn").addEventListener("click",openManageUsers);$("editEmployeeForm").addEventListener("submit",saveEmployeeEdit);$("editEmployeeName").addEventListener("input",()=>{$("editEmployeeError").textContent=""});["closeEditEmployeeModal","cancelEditEmployeeModal"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("editEmployeeModal")));$("editEmployeeModal").addEventListener("click",e=>{if(e.target===$("editEmployeeModal"))closeSimple("editEmployeeModal")});$("editUserRole").addEventListener("change",toggleEditUserFields);$("editUserForm").addEventListener("submit",saveUserAccess);["closeEditUserModal","cancelEditUserModal"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("editUserModal")));$("editUserModal").addEventListener("click",e=>{if(e.target===$("editUserModal"))closeSimple("editUserModal")});["closeManageUsersModal","doneManageUsers"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageUsersModal")));$("manageUsersModal").addEventListener("click",e=>{if(e.target===$("manageUsersModal"))closeSimple("manageUsersModal")});
  $("closeUserModal").addEventListener("click",()=>closeSimple("userModal"));$("cancelUserModal").addEventListener("click",()=>closeSimple("userModal"));$("newUserRole").addEventListener("change",toggleEmployeeLink);$("userForm").addEventListener("submit",addDepartmentUser);
  $("openManageEmployeesBtn").addEventListener("click",()=>{$("manageEmployeesError").textContent="";renderEmployeeList();openSimple("manageEmployeesModal")});["closeManageEmployeesModal","doneManageEmployees"].forEach(id=>$(id).addEventListener("click",()=>closeSimple("manageEmployeesModal")));$("manageEmployeesModal").addEventListener("click",e=>{if(e.target===$("manageEmployeesModal"))closeSimple("manageEmployeesModal")});
@@ -617,7 +686,7 @@ try{
  onAuthStateChanged(auth,async user=>{
    if(isBootstrapping) return;
    currentUser=user;userProfile=null;
-   if(!user){undoStack.length=0;$("userRole").textContent="";$("connectionText").textContent="Sign in required";$("connectionText").classList.remove("online");employees=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
+   if(!user){undoStack.length=0;$("userRole").textContent="";$("connectionText").textContent="Sign in required";$("connectionText").classList.remove("online");employees=[];allEmployees=[];departments=[];schedules=[];renderSheet();await showCorrectEntryScreen();return;}
    try{
      const profileSnap=await getDoc(doc(db,"users",user.uid));
      if(!profileSnap.exists()) { await signOut(auth);await showCorrectEntryScreen();$("loginError").textContent="This account has no assigned role. Ask the administrator to create your user profile.";return; }

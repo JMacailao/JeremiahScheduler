@@ -52,6 +52,16 @@ A department scheduler sees only employees and saved schedules whose `department
 
 An employee profile includes `role: "employee"` and the `employeeId` of the matching employee document. Employees can sign in and view only their linked employee row and schedule documents.
 
+### Departments and the department view
+
+Select **Departments** to add or delete departments. A department can only be deleted when no employees belong to it. Departments already used by employees appear automatically.
+
+Use the **Department** menu in the toolbar (administrators only) to switch the schedule between **All departments** and a single department. The page title, printouts, saved schedule list and Excel exports follow the selected department, and the browser remembers the last choice. Department schedulers always see only their own department.
+
+The Add employee, Add user and Edit access forms choose the department from this list, so names stay consistent.
+
+**Requires the latest `firestore.rules`** (the `departments` collection). Until they are published, the app still works and lists departments already used by employees, but new departments cannot be saved.
+
 ## 5. Firestore collections
 
 - `system/setup`: one-time initialization marker and first admin UID.
@@ -60,6 +70,7 @@ An employee profile includes `role: "employee"` and the `employeeId` of the matc
 - `schedules`: `employeeId`, `department`, `startDate`, `endDate`, `shiftName`, `days`, and `notes`. Saved schedules appear in the Saved schedules panel and can be reopened/edited. Saving clears the editor for the next entry.
 - A day can be a regular timed shift or a custom assignment such as `YAKAP`; custom assignments do not require time-in/time-out.
 - `shiftTemplates`: reusable shift `label`, `start`, and `end` values.
+- `departments`: department `name`. Administrators add and delete these; any signed-in user can read them.
 
 ## 6. Schedule sheet
 
