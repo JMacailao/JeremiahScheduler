@@ -167,3 +167,11 @@ body{background:#eef1f7 radial-gradient(1200px 260px at 15% -60px,#dfe7f7 0,tran
 .period-controls .date-input select{border:1px solid #cfd4df;border-radius:6px;padding:7px 10px;font:500 14px "DM Sans",Arial,sans-serif;color:#1c2333;background:#fff;min-width:190px}
 .shift-text{display:flex;flex-direction:column;line-height:1.2}.shift-text small{font-size:11px;font-weight:500;color:#6b7280}
 .shift-teal{background:#9fd8d3}.shift-pink{background:#f5b8d6}.shift-lime{background:#d9ec9c}.shift-sky{background:#b9d9f5}.shift-sand{background:#e6d3b3}.shift-mint{background:#bdebd0}.shift-peach{background:#f9cdb5}
+
+/* Hospital logo image */
+.hospital-brand .brand-logo{display:block;height:84px;width:auto;max-width:100%}
+.login-brand{flex-direction:column;align-items:center;gap:6px}
+.login-brand .brand-logo{height:auto;width:100%;max-width:300px}
+.login-brand small{font-size:10px;letter-spacing:1.4px;color:#6b7280;font-weight:700}
+@media(max-width:900px){.hospital-brand .brand-logo{height:60px}}
+@media print{.hospital-brand .brand-logo{height:56px}}
