@@ -69,7 +69,7 @@ The Add employee, Add user and Edit access forms choose the department from this
 - `employees`: employee `name`, `position`, `department`, and `active` fields.
 - `schedules`: `employeeId`, `department`, `startDate`, `endDate`, `shiftName`, `days`, and `notes`. Saved schedules appear in the Saved schedules panel and can be reopened/edited. Saving clears the editor for the next entry.
 - A day can be a regular timed shift or a custom assignment such as `YAKAP`; custom assignments do not require time-in/time-out.
-- `shiftTemplates`: reusable shift `label`, `start`, and `end` values.
+- `shiftTemplates`: reusable shift `label`, `start`, and `end` values, with an optional `department`. Administrators manage all shift options; department schedulers can add and delete options for their own department.
 - `departments`: department `name`. Administrators add and delete these; any signed-in user can read them.
 
 ## 6. Schedule sheet
