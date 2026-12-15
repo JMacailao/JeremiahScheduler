@@ -679,8 +679,16 @@ async function createFirstAdmin(e){
   }finally{isBootstrapping=false;button.disabled=false;button.textContent="Create administrator account";}
 }
 
+// Default cutoff periods: 11th-25th, or 26th-10th of the following month.
+function defaultCutoffPeriod(today){
+ const y=today.getFullYear(),m=today.getMonth(),d=today.getDate();
+ if(d>=11&&d<=25)return{start:new Date(y,m,11),end:new Date(y,m,25)};
+ if(d>=26)return{start:new Date(y,m,26),end:new Date(y,m+1,10)};
+ return{start:new Date(y,m-1,26),end:new Date(y,m,10)};
+}
+
 function init(){
- const today=new Date();periodStart=new Date(today);periodStart.setDate(today.getDate()-((today.getDate()-1)%15));periodEnd=new Date(periodStart);periodEnd.setDate(periodEnd.getDate()+14);
+ ({start:periodStart,end:periodEnd}=defaultCutoffPeriod(new Date()));
  $("periodStart").value=dateKey(periodStart);$("periodEnd").value=dateKey(periodEnd);
  $("applyPeriod").addEventListener("click",applyPeriod);$("refreshSchedulesBtn").addEventListener("click",loadData);$("openSavedSchedulesBtn").addEventListener("click",()=>{$("savedSchedulesModal").classList.remove("hidden");renderSavedSchedules()});$("closeSavedSchedulesModal").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("doneSavedSchedules").addEventListener("click",()=>$("savedSchedulesModal").classList.add("hidden"));$("savedSchedulesModal").addEventListener("click",e=>{if(e.target===$("savedSchedulesModal"))$("savedSchedulesModal").classList.add("hidden")});$("printBtn").addEventListener("click",()=>window.print());$("exportExcelBtn").addEventListener("click",exportExcel);$("sheetBody").addEventListener("click",e=>{const b=e.target.closest(".row-move-btn");if(b){if(!b.disabled)moveEmployee(b.dataset.id,Number(b.dataset.move));return;}const cell=e.target.closest("td.staff-name");if(!cell||Date.now()-suppressNameClick<400||!isAdmin())return;const id=cell.dataset.employeeId;if(id)openEditEmployee(id)});document.addEventListener("click",e=>{const cell=e.target.closest("[data-cell-edit]");if(!cell)return;if(e.shiftKey&&canManage()){e.preventDefault();selectRange(cell,e.ctrlKey||e.metaKey);return;}if((e.ctrlKey||e.metaKey)&&canManage()){e.preventDefault();toggleCellSelection(cell);return;}if(!canManage())return;selectedCells.clear();selectedCells.add(`${cell.dataset.employee}|${cell.dataset.date}`);selectionAnchor={emp:cell.dataset.employee,date:cell.dataset.date};refreshSelectionUI()});
  // Double-click opens the time editor for that cell.
